@@ -150,10 +150,25 @@ static DWORD WINAPI sampler(LPVOID unused)
         if (ok) {
             uintptr_t sp = c.Esp, base = g_main_stack_base;
             if (sp && base > sp) {
-                copy = base - sp;
-                if (copy > STACK_COPY)
-                    copy = STACK_COPY;
-                memcpy(stack, (void *)sp, copy);
+                size_t want = base - sp;
+                if (want > STACK_COPY)
+                    want = STACK_COPY;
+                uintptr_t cur = sp, lim = sp + want;
+                while (cur < lim) {
+                    MEMORY_BASIC_INFORMATION mbi;
+                    if (!VirtualQuery((const void *)cur, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+                        (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0 ||
+                        (mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                                        PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) == 0)
+                        break;
+                    uintptr_t r_end = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+                    if (r_end <= cur)
+                        break;
+                    cur = r_end < lim ? r_end : lim;
+                }
+                copy = cur - sp;
+                if (copy)
+                    memcpy(stack, (void *)sp, copy);
             }
         }
         ResumeThread(h);

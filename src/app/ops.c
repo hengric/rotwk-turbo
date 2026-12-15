@@ -250,6 +250,11 @@ static int dxvk_conf_ours(const char *t, int n)
 
 static int conf_hud_val_on(const char *v, int vn)
 {
+    for (int i = 0; i < vn; i++)
+        if (v[i] == '#') {
+            vn = i;
+            break;
+        }
     while (vn > 0 && (*v == ' ' || *v == '\t'))
         v++, vn--;
     while (vn > 0 && (v[vn - 1] == ' ' || v[vn - 1] == '\t'))
@@ -801,7 +806,14 @@ static int patch_in_dir(const WCHAR *dir)
 
 static char *read_or_seed_settings(const WCHAR *dir, DWORD *n)
 {
-    static const char MIN_INI[] = "[turbo]\r\nEnabled=1\r\n";
+    static const char FALLBACK_INI[] =
+        "[turbo]\r\nEnabled=1\r\nDxvk=0\r\nDxLockFix=1\r\nFastMutex=1\r\nPairTable=1\r\nFastCell=1\r\n"
+        "FastMath=1\r\nModuleCache=1\r\nRadarBatch=1\r\nSplit5=1\r\nFastCrt=1\r\nFastGrid=1\r\nPathMemo=1\r\n"
+        "PairBits=20\r\nSapPrefetch=1\r\nPairDefer=1\r\nCollideMemo=1\r\nSearchMemo=1\r\nFastHeap=1\r\n"
+        "AnimTable=1\r\nConstDiff=1\r\nD3dThread=1\r\nNoMarkers=1\r\nFastSort=1\r\nFastAabb=1\r\n"
+        "FastLightEq=1\r\nFastAnim=1\r\nFastList=1\r\nAnimThreads=1\r\nFixLodTest=1\r\nFixExitCrash=1\r\n"
+        "SmoothLimiter=1\r\nLimiterPace=1\r\nFixBatchLimit=1\r\nLogFrames=1\r\nD3dHooks=1\r\nProfileHz=0\r\n"
+        "CrcLog=0\r\nFixedSeed=-1\r\n";
     char *t = read_settings(dir, n);
     if (t || !patch_in_dir(dir))
         return t;
@@ -811,8 +823,8 @@ static char *read_or_seed_settings(const WCHAR *dir, DWORD *n)
     DWORD tn = 0;
     const BYTE *tpl = res_get(RES_INI, &tn);
     if (!tpl) {
-        tpl = (const BYTE *)MIN_INI;
-        tn = sizeof MIN_INI - 1;
+        tpl = (const BYTE *)FALLBACK_INI;
+        tn = sizeof FALLBACK_INI - 1;
     }
     if (home_put(home, L"rotwk_turbo.ini", tpl, tn) != 0)
         return NULL;

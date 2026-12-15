@@ -730,6 +730,8 @@ static void about(void)
     const BYTE *lic[2] = {l1, l2};
     DWORD len[2] = {n1, n2};
     for (int k = 0; k < 2; k++) {
+        if (!lic[k] || !len[k])
+            continue;
         w_cat(text, cap, k ? L"\r\n\r\n=== MinHook ===\r\n" : L"=== DXVK ===\r\n");
         int m = MultiByteToWideChar(CP_UTF8, 0, (const char *)lic[k], (int)len[k], u, (int)(n1 + n2 + 4));
         u[m > 0 ? m : 0] = 0;
