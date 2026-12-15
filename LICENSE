@@ -1,0 +1,9 @@
+SPDX-License-Identifier: GPL-3.0-or-later
+
+RotWK Turbo is distributed under the terms of the GNU General Public License
+v3.0 or later (https://www.gnu.org/licenses/gpl-3.0.txt).
+
+Third-party components and acknowledgments:
+- MinHook by Tsuda Kageyu — BSD 2-Clause License (see licenses/MinHook_LICENSE.txt)
+- DXVK — zlib License (see licenses/DXVK_LICENSE.txt)
+- High-framerate frame-step research concepts inspired by SAGE-Unlocked by TheeHorse (GPL-3.0)

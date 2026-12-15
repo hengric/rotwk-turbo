@@ -1,0 +1,31 @@
+#include <windows.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION TURBO_VER_MAJOR, TURBO_VER_MINOR, TURBO_VER_PATCH, 0
+PRODUCTVERSION TURBO_VER_MAJOR, TURBO_VER_MINOR, TURBO_VER_PATCH, 0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "RotWK Turbo"
+            VALUE "FileDescription", "RotWK Turbo - engine patch for The Rise of the Witch-king 2.02 (dinput8 proxy)"
+            VALUE "FileVersion", TURBO_VER_STR
+            VALUE "InternalName", "rotwk_turbo"
+            VALUE "LegalCopyright", "MinHook (c) Tsuda Kageyu, BSD 2-clause"
+            VALUE "OriginalFilename", "dinput8.dll"
+            VALUE "ProductName", "RotWK Turbo"
+            VALUE "ProductVersion", TURBO_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

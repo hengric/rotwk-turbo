@@ -1,0 +1,7 @@
+out/
+*.o
+*.obj
+*.pdb
+*.dmp
+*.log
+__pycache__/
