@@ -1,9 +1,13 @@
 #include "turbo.h"
 #include "MinHook.h"
+
 #define VA_D3D_DEVICE 0x00dd3474u
+
 enum { VT_PRESENT = 17, VT_DRAWPRIM = 81, VT_DRAWIDX = 82, VT_DRAWPRIMUP = 83, VT_DRAWIDXUP = 84 };
+
 extern volatile LONG g_draws;
 extern volatile LONG64 g_present_ticks;
+
 typedef HRESULT(WINAPI *Present_t)(void *, const RECT *, const RECT *, HWND, const RGNDATA *);
 typedef HRESULT(WINAPI *DrawPrim_t)(void *, int, UINT, UINT);
 typedef HRESULT(WINAPI *DrawIdx_t)(void *, int, INT, UINT, UINT, UINT, UINT);
@@ -19,11 +23,14 @@ static DrawIdxUP_t o_drawidxup;
 static HRESULT WINAPI h_present(void *d, const RECT *a, const RECT *b, HWND w, const RGNDATA *r)
 {
     shot_present(d);
+    d3dstate_present();
     uint64_t t = qpc();
     HRESULT hr = o_present(d, a, b, w, r);
     InterlockedExchangeAdd64(&g_present_ticks, (LONG64)(qpc() - t));
+    d3dstate_present();
     return hr;
 }
+
 static HRESULT WINAPI h_drawprim(void *d, int pt, UINT sv, UINT pc)
 {
     InterlockedIncrement(&g_draws);
@@ -48,7 +55,9 @@ static HRESULT WINAPI h_drawidxup(void *d, int pt, UINT mvi, UINT nv, UINT pc, c
     InterlockedIncrement(&g_draws);
     return g_cfg.null_draw ? 0 : o_drawidxup(d, pt, mvi, nv, pc, i, f, v, s);
 }
+
 static int g_done;
+
 static void d3dhook_install(void *dev)
 {
     void **vt = *(void ***)dev;
@@ -69,6 +78,7 @@ static void d3dhook_install(void *dev)
     }
     tlog("d3dhook: device %p, null draw %d", dev, g_cfg.null_draw);
 }
+
 void d3d_device_ready(void)
 {
     if (g_done)

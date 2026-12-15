@@ -1,6 +1,8 @@
 #include "turbo.h"
+
 #define VA_DX_MUTEX 0x00dd1fd8u
 #define SLOTS       256
+
 typedef struct {
     volatile HANDLE h;
     volatile LONG live;
@@ -8,6 +10,7 @@ typedef struct {
     LONG depth;
     CRITICAL_SECTION cs;
 } FastMutex;
+
 static FastMutex g_mx[SLOTS];
 static CRITICAL_SECTION g_reg;
 static FastMutex g_dx;
@@ -19,6 +22,7 @@ static BOOL(WINAPI *real_ReleaseMutex)(HANDLE);
 static HANDLE(WINAPI *real_CreateMutexA)(LPSECURITY_ATTRIBUTES, BOOL, LPCSTR);
 static BOOL(WINAPI *real_CloseHandle)(HANDLE);
 static DWORD(WINAPI *real_WaitForMultipleObjects)(DWORD, const HANDLE *, BOOL, DWORD);
+
 static unsigned slot_of(HANDLE h) { return (unsigned)((uintptr_t)h >> 2) & (SLOTS - 1); }
 
 static FastMutex *find(HANDLE h)
@@ -35,6 +39,7 @@ static FastMutex *find(HANDLE h)
     }
     return NULL;
 }
+
 static void register_mutex(HANDLE h)
 {
     EnterCriticalSection(&g_reg);
@@ -57,6 +62,7 @@ static void register_mutex(HANDLE h)
     LeaveCriticalSection(&g_reg);
     tlog("fastmutex: table full, mutex %p stays a kernel mutex", (void *)h);
 }
+
 static HANDLE WINAPI my_CreateMutexA(LPSECURITY_ATTRIBUTES sa, BOOL owned, LPCSTR name)
 {
     HANDLE h = real_CreateMutexA(sa, owned, name);
@@ -67,6 +73,7 @@ static HANDLE WINAPI my_CreateMutexA(LPSECURITY_ATTRIBUTES sa, BOOL owned, LPCST
     }
     return h;
 }
+
 static BOOL WINAPI my_CloseHandle(HANDLE h)
 {
     FastMutex *m = find(h);
@@ -74,6 +81,7 @@ static BOOL WINAPI my_CloseHandle(HANDLE h)
         m->live = 0;
     return real_CloseHandle(h);
 }
+
 static DWORD WINAPI my_WaitForSingleObject(HANDLE h, DWORD ms)
 {
     FastMutex *m = find(h);
@@ -95,6 +103,7 @@ static DWORD WINAPI my_WaitForSingleObject(HANDLE h, DWORD ms)
     m->depth++;
     return WAIT_OBJECT_0;
 }
+
 static BOOL WINAPI my_ReleaseMutex(HANDLE h)
 {
     FastMutex *m = find(h);
@@ -109,6 +118,7 @@ static BOOL WINAPI my_ReleaseMutex(HANDLE h)
     LeaveCriticalSection(&m->cs);
     return TRUE;
 }
+
 static DWORD WINAPI my_WaitForMultipleObjects(DWORD n, const HANDLE *hs, BOOL all, DWORD ms)
 {
     static LONG warned;
@@ -118,7 +128,9 @@ static DWORD WINAPI my_WaitForMultipleObjects(DWORD n, const HANDLE *hs, BOOL al
                  (void *)hs[i], __builtin_return_address(0));
     return real_WaitForMultipleObjects(n, hs, all, ms);
 }
+
 #define PATCH(dll, name, var, fn) (*(void **)&(var) = iat_patch(dll, name, (void *)(fn)))
+
 int fastmutex_install(void)
 {
     InitializeCriticalSection(&g_reg);
@@ -134,11 +146,17 @@ int fastmutex_install(void)
             !PATCH("kernel32.dll", "CloseHandle", real_CloseHandle, my_CloseHandle)) {
             tlog("fastmutex: CreateMutexA/CloseHandle imports not found - DirectX mutex only");
             g_cfg.fast_mutex = 0;
+        } else {
+            PATCH("kernel32.dll", "WaitForMultipleObjects", real_WaitForMultipleObjects, my_WaitForMultipleObjects);
+
+            HANDLE dxh = *(HANDLE *)VA_DX_MUTEX;
+            if (dxh && *(volatile uint32_t *)0x00dd34ccu == 0)
+                register_mutex(dxh);
         }
-        PATCH("kernel32.dll", "WaitForMultipleObjects", real_WaitForMultipleObjects, my_WaitForMultipleObjects);
     }
     tlog("fastmutex: %s", g_cfg.fast_mutex ? "unnamed game mutexes -> critical sections"
                                            : "DirectX mutex -> critical section");
     return 1;
 }
+
 int fastmutex_count(void) { return (int)g_used; }

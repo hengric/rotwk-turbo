@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 #define MAX_ZONES 256
 #define MAX_DEPTH 256
+
 typedef struct {
     uintptr_t va;
     int dev_slot;
@@ -18,12 +20,14 @@ typedef struct {
     uint32_t last_calls;
     int64_t last_incl, last_excl;
 } Zone;
+
 typedef struct {
     uintptr_t ret;
     uintptr_t slot;
     uint32_t zone;
     int64_t t0, child;
 } Frame;
+
 static Zone g_zones[MAX_ZONES];
 static int g_nzones;
 static int64_t g_pc_t[MAX_ZONES + 1][MAX_ZONES], g_pc_last[MAX_ZONES + 1][MAX_ZONES];
@@ -35,6 +39,7 @@ volatile LONG g_zone_frames;
 
 void zone_ret(void);
 void zone_enter(void);
+
 uintptr_t __cdecl zone_enter_c(uint32_t z, uintptr_t *slot)
 {
     Zone *zn = &g_zones[z];
@@ -72,18 +77,37 @@ uintptr_t __cdecl zone_exit_c(uintptr_t esp)
         g_stack[g_depth - 1].child += dur;
     return f->ret;
 }
+
 __asm__(".intel_syntax noprefix\n"
         ".globl _zone_enter\n"
         "_zone_enter:\n"
         "  push eax\n"
         "  push ecx\n"
         "  push edx\n"
-        "  lea eax, [esp+16]\n"
+        "  sub esp, 128\n"
+        "  movdqu [esp+0], xmm0\n"
+        "  movdqu [esp+16], xmm1\n"
+        "  movdqu [esp+32], xmm2\n"
+        "  movdqu [esp+48], xmm3\n"
+        "  movdqu [esp+64], xmm4\n"
+        "  movdqu [esp+80], xmm5\n"
+        "  movdqu [esp+96], xmm6\n"
+        "  movdqu [esp+112], xmm7\n"
+        "  lea eax, [esp+144]\n"
         "  push eax\n"
-        "  push dword ptr [esp+16]\n"
+        "  push dword ptr [esp+144]\n"
         "  call _zone_enter_c\n"
         "  add esp, 8\n"
-        "  mov [esp+12], eax\n"
+        "  mov [esp+140], eax\n"
+        "  movdqu xmm0, [esp+0]\n"
+        "  movdqu xmm1, [esp+16]\n"
+        "  movdqu xmm2, [esp+32]\n"
+        "  movdqu xmm3, [esp+48]\n"
+        "  movdqu xmm4, [esp+64]\n"
+        "  movdqu xmm5, [esp+80]\n"
+        "  movdqu xmm6, [esp+96]\n"
+        "  movdqu xmm7, [esp+112]\n"
+        "  add esp, 128\n"
         "  pop edx\n"
         "  pop ecx\n"
         "  pop eax\n"
@@ -94,16 +118,35 @@ __asm__(".intel_syntax noprefix\n"
         "  push eax\n"
         "  push ecx\n"
         "  push edx\n"
-        "  lea eax, [esp+16]\n"
+        "  sub esp, 128\n"
+        "  movdqu [esp+0], xmm0\n"
+        "  movdqu [esp+16], xmm1\n"
+        "  movdqu [esp+32], xmm2\n"
+        "  movdqu [esp+48], xmm3\n"
+        "  movdqu [esp+64], xmm4\n"
+        "  movdqu [esp+80], xmm5\n"
+        "  movdqu [esp+96], xmm6\n"
+        "  movdqu [esp+112], xmm7\n"
+        "  lea eax, [esp+144]\n"
         "  push eax\n"
         "  call _zone_exit_c\n"
         "  add esp, 4\n"
-        "  mov [esp+12], eax\n"
+        "  mov [esp+140], eax\n"
+        "  movdqu xmm0, [esp+0]\n"
+        "  movdqu xmm1, [esp+16]\n"
+        "  movdqu xmm2, [esp+32]\n"
+        "  movdqu xmm3, [esp+48]\n"
+        "  movdqu xmm4, [esp+64]\n"
+        "  movdqu xmm5, [esp+80]\n"
+        "  movdqu xmm6, [esp+96]\n"
+        "  movdqu xmm7, [esp+112]\n"
+        "  add esp, 128\n"
         "  pop edx\n"
         "  pop ecx\n"
         "  pop eax\n"
         "  ret\n"
         ".att_syntax\n");
+
 static void parse(const char *list)
 {
     const char *p = list;
@@ -170,6 +213,7 @@ static void parse(const char *list)
         g_nzones++;
     }
 }
+
 int zones_install(const char *list)
 {
     parse(list);
@@ -178,13 +222,15 @@ int zones_install(const char *list)
     g_thunks = (uint8_t *)VirtualAlloc(NULL, 16 * MAX_ZONES, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!g_thunks)
         return 0;
-    int ok = 0;
+    int ok = 0, need_fx = 0;
     for (int i = 0; i < g_nzones; i++) {
         uint8_t *t = g_thunks + 16 * i;
         t[0] = 0x68;
         *(uint32_t *)(t + 1) = (uint32_t)i;
         t[5] = 0xe9;
         *(int32_t *)(t + 6) = (int32_t)((uintptr_t)zone_enter - (uintptr_t)(t + 10));
+        if (g_zones[i].obj == 8)
+            need_fx = 1;
         if (g_zones[i].dev_slot >= 0)
             continue;
         if (hook_create(g_zones[i].va, t, &g_zones[i].orig))
@@ -192,27 +238,31 @@ int zones_install(const char *list)
         else
             g_zones[i].va = 0;
     }
+    if (need_fx)
+        fxprobe_install();
     tlog("zones: %d/%d functions timed", ok, g_nzones);
     return g_nzones;
 }
+
 typedef HRESULT(WINAPI *CreateVB_t)(void *, UINT, DWORD, DWORD, DWORD, void **, HANDLE *);
 typedef HRESULT(WINAPI *CreateTex_t)(void *, UINT, UINT, UINT, DWORD, DWORD, DWORD, void **, HANDLE *);
 typedef HRESULT(WINAPI *GetSurf_t)(void *, UINT, void **);
 typedef HRESULT(WINAPI *CreateCube_t)(void *, UINT, UINT, DWORD, DWORD, DWORD, void **, HANDLE *);
 typedef HRESULT(WINAPI *CreateVol_t)(void *, UINT, UINT, UINT, UINT, DWORD, DWORD, DWORD, void **, HANDLE *);
+
 void zones_device(void *dev)
 {
     void **dvt = *(void ***)dev;
     void *obj[14] = {dev};
-    ((CreateVB_t)dvt[26])(dev, 64, 0, 0, 1  , &obj[1], NULL);
-    ((CreateVB_t)dvt[27])(dev, 64, 0, 101  , 1, &obj[2], NULL);
-    ((CreateVB_t)dvt[26])(dev, 64, 0x208  , 0, 0  , &obj[3], NULL);
+    ((CreateVB_t)dvt[26])(dev, 64, 0, 0, 1 , &obj[1], NULL);
+    ((CreateVB_t)dvt[27])(dev, 64, 0, 101 , 1, &obj[2], NULL);
+    ((CreateVB_t)dvt[26])(dev, 64, 0x208 , 0, 0 , &obj[3], NULL);
     ((CreateVB_t)dvt[27])(dev, 64, 0x208, 101, 0, &obj[4], NULL);
-    ((CreateTex_t)dvt[23])(dev, 4, 4, 1, 0, 21  , 1, &obj[5], NULL);
+    ((CreateTex_t)dvt[23])(dev, 4, 4, 1, 0, 21 , 1, &obj[5], NULL);
     if (obj[5])
         ((GetSurf_t)(*(void ***)obj[5])[18])(obj[5], 0, &obj[6]);
-    ((HRESULT(WINAPI *)(void *, DWORD, void **))dvt[59])(dev, 1  , &obj[9]);
-    ((HRESULT(WINAPI *)(void *, DWORD, void **))dvt[118])(dev, 8  , &obj[10]);
+    ((HRESULT(WINAPI *)(void *, DWORD, void **))dvt[59])(dev, 1 , &obj[9]);
+    ((HRESULT(WINAPI *)(void *, DWORD, void **))dvt[118])(dev, 8 , &obj[10]);
     ((CreateCube_t)dvt[25])(dev, 4, 1, 0, 21, 1, &obj[11], NULL);
     ((CreateVol_t)dvt[24])(dev, 4, 4, 4, 1, 0, 21, 1, &obj[12], NULL);
     ((HRESULT(WINAPI *)(void *, UINT, void **))dvt[14])(dev, 0, &obj[13]);
@@ -241,6 +291,7 @@ void zones_device(void *dev)
         if (obj[k])
             ((ULONG(WINAPI *)(void *))(*(void ***)obj[k])[2])(obj[k]);
 }
+
 void zones_effect(void **vt)
 {
     static int done;
@@ -258,10 +309,12 @@ void zones_effect(void **vt)
         }
     }
 }
+
 static int64_t rd64(volatile int64_t *v)
 {
     return InterlockedCompareExchange64((volatile LONG64 *)v, 0, 0);
 }
+
 void zones_report(HANDLE csv, double t_ms)
 {
     static LONG last_frames;
@@ -309,6 +362,7 @@ void zones_report(HANDLE csv, double t_ms)
             }
         }
 }
+
 int zones_row(float *out, int max)
 {
     static int64_t last[64];
@@ -320,10 +374,12 @@ int zones_row(float *out, int max)
     }
     return n;
 }
+
 const char *zones_name(int i)
 {
     return i < g_nzones ? g_zones[i].name : "";
 }
+
 int zones_count(void)
 {
     return g_nzones;

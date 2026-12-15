@@ -1,6 +1,8 @@
 #include "turbo.h"
+
 #define TEXT_LO 0x00401000u
 #define TEXT_HI 0x00bd0000u
+
 static volatile LONG g_logged;
 
 static int after_call(uint32_t a)
@@ -15,6 +17,7 @@ static int after_call(uint32_t a)
             return 1;
     return 0;
 }
+
 static LONG CALLBACK veh(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
@@ -34,25 +37,31 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *ep)
          (unsigned long)c->Eax, (unsigned long)c->Ebx, (unsigned long)c->Ecx, (unsigned long)c->Edx,
          (unsigned long)c->Esi, (unsigned long)c->Edi, (unsigned long)c->Ebp, (unsigned long)c->Esp);
     NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
-    uint32_t *sp = (uint32_t *)(uintptr_t)c->Esp;
-    uint32_t *top = (uint32_t *)tib->StackBase;
+    uintptr_t sp_a = (uintptr_t)c->Esp & ~(uintptr_t)3u;
+    uintptr_t bot_a = (uintptr_t)tib->StackLimit;
+    uintptr_t top_a = (uintptr_t)tib->StackBase;
     char line[256];
     int n = 0, len = 0, shown = 0;
-    for (; sp < top && n < 4096 && shown < 32; sp++, n++) {
-        uint32_t v = *sp;
-        if (!after_call(v))
-            continue;
-        len += wsprintfA(line + len, " %08lx", (unsigned long)v);
-        shown++;
-        if (len > 200) {
-            tlog("  stack:%s", line);
-            len = 0;
+    if (sp_a >= bot_a && top_a >= sizeof(uint32_t) && sp_a <= top_a - sizeof(uint32_t)) {
+        uint32_t *sp = (uint32_t *)sp_a;
+        uint32_t *top = (uint32_t *)top_a;
+        for (; sp < top && n < 4096 && shown < 32; sp++, n++) {
+            uint32_t v = *sp;
+            if (!after_call(v))
+                continue;
+            len += wsprintfA(line + len, " %08lx", (unsigned long)v);
+            shown++;
+            if (len > 200) {
+                tlog("  stack:%s", line);
+                len = 0;
+            }
         }
     }
     if (len)
         tlog("  stack:%s", line);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+
 void crashlog_install(void)
 {
     AddVectoredExceptionHandler(1, veh);

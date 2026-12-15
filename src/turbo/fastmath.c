@@ -1,4 +1,5 @@
 #include "turbo.h"
+
 typedef union {
     double d;
     uint64_t u;
@@ -10,6 +11,7 @@ static inline int is_zero_bits(uint64_t u)
     __asm__("" : "+r"(lo), "+r"(hi));
     return (lo | hi) == 0;
 }
+
 static double __cdecl exact_floor(double x)
 {
     Bits v = {x};
@@ -29,6 +31,7 @@ static double __cdecl exact_floor(double x)
     v.u &= ~frac;
     return v.d;
 }
+
 static double __cdecl exact_ceil(double x)
 {
     Bits v = {x};
@@ -48,6 +51,7 @@ static double __cdecl exact_ceil(double x)
     v.u &= ~frac;
     return v.d;
 }
+
 int fastmath_install(void)
 {
     void *f = iat_patch("msvcr71.dll", "floor", (void *)exact_floor);
@@ -55,8 +59,10 @@ int fastmath_install(void)
     tlog("fastmath: floor %s, ceil %s", f ? "replaced" : "not imported", c ? "replaced" : "not imported");
     return f || c;
 }
+
 #include <emmintrin.h>
 #include <string.h>
+
 #define VA_TO_CELL 0x006e8ce6u
 static int *(__cdecl *orig_to_cell)(int *out, int exact, const float *pos);
 
@@ -86,17 +92,21 @@ static int *__cdecl fast_to_cell(int *out, int exact, const float *pos)
     out[1] = cell_of(_mm_cvtss_f32(y));
     return out;
 }
+
 int fastcell_install(void)
 {
     return hook_create(VA_TO_CELL, (void *)fast_to_cell, (void **)&orig_to_cell);
 }
+
 #define VA_AABB 0x00b26e70u
 static void(THISCALL *orig_aabb)(const float *m, const float *c, const float *e, float *co, float *eo);
 static long g_aabb_calls, g_aabb_slow, g_aabb_bad;
+
 static inline int overlap(const float *a, int na, const float *b, int nb)
 {
     return a < b + nb && b < a + na;
 }
+
 static inline void aabb_core(const float *m, const float *c, const float *e, float *co, float *eo)
 {
     const __m128 abs = _mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
@@ -115,6 +125,7 @@ static inline void aabb_core(const float *m, const float *c, const float *e, flo
         _mm_store_ss(eo + i, t);
     }
 }
+
 static inline int has_nan(const float *m, const float *c, const float *e)
 {
     __m128 a = _mm_loadu_ps(m), b = _mm_loadu_ps(m + 4), d = _mm_loadu_ps(m + 8);
@@ -123,6 +134,7 @@ static inline int has_nan(const float *m, const float *c, const float *e)
                          _mm_or_ps(_mm_cmpunord_ps(d, d), _mm_or_ps(_mm_cmpunord_ps(v, v), _mm_cmpunord_ps(w, w))));
     return _mm_movemask_ps(n) != 0;
 }
+
 static void THISCALL fast_aabb(const float *m, const float *c, const float *e, float *co, float *eo)
 {
     g_aabb_calls++;
@@ -149,6 +161,7 @@ static void THISCALL fast_aabb(const float *m, const float *c, const float *e, f
                  ((unsigned long *)eo)[2]);
     }
 }
+
 int fastaabb_install(void)
 {
     static const uint8_t head[6] = {0x8b, 0x44, 0x24, 0x10, 0x0f, 0x57};
@@ -158,15 +171,18 @@ int fastaabb_install(void)
     }
     return hook_create(VA_AABB, (void *)fast_aabb, (void **)&orig_aabb);
 }
+
 void fastaabb_report(void)
 {
     tlog("fast aabb: %ld calls, %ld to the game's code (total)", g_aabb_calls, g_aabb_slow);
     if (g_cfg.fast_aabb == 2)
         tlog("fast aabb verify: %ld mismatches", g_aabb_bad);
 }
+
 #define VA_HEIGHT 0x0046a575u
 static float(THISCALL *orig_height)(void *self, float x, float y, float *normal);
 static long g_h_calls, g_h_slow, g_h_bad;
+
 static inline float floor_small(float v)
 {
     if (v == 0.0f)
@@ -176,6 +192,7 @@ static inline float floor_small(float v)
         i--;
     return (float)i;
 }
+
 static inline int height_core(void *self, float x, float y, float *out)
 {
     const uint8_t *map = *(uint8_t *const *)((uint8_t *)self + 0x37c0);
@@ -211,6 +228,7 @@ static inline int height_core(void *self, float x, float y, float *out)
     _mm_store_ss(out, r);
     return 1;
 }
+
 static float THISCALL fast_height(void *self, float x, float y, float *normal)
 {
     float r;
@@ -228,9 +246,11 @@ static float THISCALL fast_height(void *self, float x, float y, float *normal)
     }
     return r;
 }
+
 #define VA_RADIUS 0x006eaf79u
 static int(__cdecl *orig_radius)(const uint8_t *obj);
 static long g_r_calls, g_r_slow, g_r_bad;
+
 static inline int radius_core(const uint8_t *obj, int *out)
 {
     unsigned short cw;
@@ -253,6 +273,7 @@ static inline int radius_core(const uint8_t *obj, int *out)
     *out = i == 0 ? 1 : i > 2 * n ? 2 * n + 1 : i;
     return 1;
 }
+
 static int __cdecl fast_radius(const uint8_t *obj)
 {
     int r;
@@ -270,6 +291,7 @@ static int __cdecl fast_radius(const uint8_t *obj)
     }
     return r;
 }
+
 int fastgrid_install(void)
 {
     static const uint8_t head[13] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x2c, 0x56, 0x8b, 0xf1, 0x83, 0xbe, 0xc0, 0x37};
@@ -285,9 +307,81 @@ int fastgrid_install(void)
         ok |= hook_create(VA_RADIUS, (void *)fast_radius, (void **)&orig_radius);
     return ok;
 }
+
 void fastgrid_report(void)
 {
     tlog("fast grid: height %ld calls, %ld to the game's code; radius %ld calls, %ld to the game's code (total)%s",
          g_h_calls, g_h_slow, g_r_calls, g_r_slow,
          g_cfg.fast_grid == 2 ? (g_h_bad || g_r_bad ? " - verify: MISMATCHES" : " - verify: 0 mismatches") : "");
+}
+
+#define VA_LIGHT_EQ 0x0053f3b0u
+static uint8_t(THISCALL *orig_lighteq)(const uint8_t *a, const uint8_t *b);
+static unsigned long g_leq_calls, g_leq_bad;
+
+static inline int feq3_at(const uint8_t *a, const uint8_t *b, uint32_t off)
+{
+    const float *fa = (const float *)(a + off), *fb = (const float *)(b + off);
+    return fa[0] == fb[0] && fa[1] == fb[1] && fa[2] == fb[2];
+}
+
+static uint8_t lighteq_core(const uint8_t *a, const uint8_t *b)
+{
+    if (a == b)
+        return 1;
+    if (!feq3_at(a, b, 0x164))
+        return 0;
+    int32_t raw_a = *(const int32_t *)(a + 4), raw_b = *(const int32_t *)(b + 4);
+    int32_t ca = raw_a > 0 ? raw_a : 0, cb = raw_b > 0 ? raw_b : 0;
+    if (ca != cb)
+        return 0;
+    int32_t da = 0, db = 0;
+    for (int32_t i = 0; i < ca; i++) {
+        da += a[0x39 + i * 0x54] == 0;
+        db += b[0x39 + i * 0x54] == 0;
+    }
+    if (da != db)
+        return 0;
+    const uint8_t *pa = a, *pb = b;
+    for (int32_t i = 0; i < ca; i++, pa += 0x54, pb += 0x54) {
+        if (pa[0x39] != 0) {
+            if (!feq3_at(pa, pb, 0x5c) || !feq3_at(pa, pb, 0x3c) ||
+                *(const float *)(pa + 0x4c) != *(const float *)(pb + 0x4c))
+                return 0;
+        } else {
+            if (!feq3_at(pa, pb, 0x2c) || !feq3_at(pa, pb, 0x14))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static uint8_t THISCALL fast_lighteq(const uint8_t *a, const uint8_t *b)
+{
+    g_leq_calls++;
+    uint8_t r = lighteq_core(a, b);
+    if (g_cfg.fast_lighteq == 2) {
+        uint8_t g = orig_lighteq(a, b) ? 1 : 0;
+        if (r != g && g_leq_bad++ < 8)
+            tlog("fast lighteq: MISMATCH (%p, %p) count (%d, %d): ours %u, game %u", (const void *)a, (const void *)b,
+                 *(const int *)(a + 4), *(const int *)(b + 4), (unsigned)r, (unsigned)g);
+        return g;
+    }
+    return r;
+}
+
+int fastlighteq_install(void)
+{
+    static const uint8_t head[12] = {0x56, 0x57, 0x8b, 0x7c, 0x24, 0x0c, 0x8b, 0xf1, 0x3b, 0xf7, 0x75, 0x07};
+    if (memcmp((const void *)VA_LIGHT_EQ, head, sizeof head) != 0) {
+        tlog("fast lighteq: unexpected code at %08lx - off", (unsigned long)VA_LIGHT_EQ);
+        return 0;
+    }
+    return hook_create(VA_LIGHT_EQ, (void *)fast_lighteq, (void **)&orig_lighteq);
+}
+
+void fastlighteq_report(void)
+{
+    tlog("fast lighteq: %lu calls (total)%s", g_leq_calls,
+         g_cfg.fast_lighteq == 2 ? (g_leq_bad ? " - verify: MISMATCHES" : " - verify: 0 mismatches") : "");
 }

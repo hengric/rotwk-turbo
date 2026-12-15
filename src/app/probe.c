@@ -5,6 +5,7 @@
 #include <dxgi.h>
 
 static const WCHAR CFG_KEY[] = L"Software\\RotWK Turbo";
+
 void cfg_get(const WCHAR *name, WCHAR *out, int cap)
 {
     HKEY k;
@@ -18,6 +19,7 @@ void cfg_get(const WCHAR *name, WCHAR *out, int cap)
         out[0] = 0;
     RegCloseKey(k);
 }
+
 void cfg_set(const WCHAR *name, const WCHAR *val)
 {
     HKEY k;
@@ -38,12 +40,14 @@ int dir_normalize(const WCHAR *in, WCHAR *out)
     lstrcpynW(out, full, MAX_PATH);
     return 1;
 }
+
 static int has_game(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH];
     path_join(p, dir, L"game.dat");
     return file_exists(p);
 }
+
 static int try_dir(const WCHAR *cand, WCHAR *out)
 {
     WCHAR d[MAX_PATH];
@@ -89,6 +93,7 @@ int find_game_dir(WCHAR *out)
     out[0] = 0;
     return 0;
 }
+
 DWORD pe_stamp(const WCHAR *path)
 {
     HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -140,6 +145,22 @@ int dll_info(const WCHAR *path, WCHAR *ver, DWORD *vernum, int *same, WCHAR *dat
     }
     return 1;
 }
+
+int plugin_info(const WCHAR *dir, WCHAR *ver, DWORD *vernum, int *same, WCHAR *date)
+{
+    static const WCHAR *const REL[2] = {L"mss\\rotwk_turbo.asi", L"dsound.dll"};
+    WCHAR p[MAX_PATH];
+    for (int i = 0; i < 2; i++) {
+        path_join(p, dir, REL[i]);
+        if (dll_info(p, ver, vernum, same, date) == 1)
+            return i + 1;
+    }
+    ver[0] = date[0] = 0;
+    *vernum = 0;
+    *same = 0;
+    return 0;
+}
+
 static int same_dir_of(const WCHAR *exe, const WCHAR *dir)
 {
     WCHAR d[MAX_PATH], a[MAX_PATH], b[MAX_PATH];
@@ -154,6 +175,7 @@ static int same_dir_of(const WCHAR *exe, const WCHAR *dir)
         lstrcpynW(b, dir, MAX_PATH);
     return lstrcmpiW(a, b) == 0;
 }
+
 int game_running(const WCHAR *dir)
 {
     static const WCHAR *const NAMES[] = {L"game.dat", L"lotrbfme2ep1.exe", L"worldbuilder.exe"};
@@ -185,6 +207,7 @@ int game_running(const WCHAR *dir)
     CloseHandle(snap);
     return run;
 }
+
 int dir_writable(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH];
@@ -196,6 +219,7 @@ int dir_writable(const WCHAR *dir)
     CloseHandle(h);
     return 1;
 }
+
 int is_elevated(void)
 {
     HANDLE tok;
@@ -207,12 +231,14 @@ int is_elevated(void)
     CloseHandle(tok);
     return r;
 }
+
 const char *wine_version(void)
 {
     typedef const char *(CDECL * PFN)(void);
     PFN f = (PFN)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version");
     return f ? f() : NULL;
 }
+
 DWORD windows_build(void)
 {
     typedef LONG(WINAPI * PFN)(OSVERSIONINFOW *);
@@ -222,6 +248,7 @@ DWORD windows_build(void)
         return 0;
     return v.dwMajorVersion >= 10 ? v.dwBuildNumber : 0;
 }
+
 void wine_override(const WCHAR *dll, int on)
 {
     static const WCHAR KEY[] = L"Software\\Wine\\AppDefaults\\game.dat\\DllOverrides";
@@ -243,6 +270,7 @@ void wine_override(const WCHAR *dll, int on)
     RegSetValueExW(k, dll, 0, REG_SZ, (const BYTE *)NB, sizeof NB);
     RegCloseKey(k);
 }
+
 int ucrt_present(void)
 {
     HMODULE m = LoadLibraryW(L"api-ms-win-crt-runtime-l1-1-0.dll");
@@ -250,6 +278,7 @@ int ucrt_present(void)
         FreeLibrary(m);
     return m != NULL;
 }
+
 typedef void *VkInstance;
 typedef void *VkPhysicalDevice;
 typedef int32_t VkResult;
@@ -279,7 +308,9 @@ typedef VkResult(WINAPI *PFN_vkCreateInstance)(const VkInstanceCreateInfo *, con
 typedef void(WINAPI *PFN_vkDestroyInstance)(VkInstance, const void *);
 typedef VkResult(WINAPI *PFN_vkEnumeratePhysicalDevices)(VkInstance, uint32_t *, VkPhysicalDevice *);
 typedef void(WINAPI *PFN_vkGetPhysicalDeviceProperties)(VkPhysicalDevice, void *);
+
 #define VK_CPU 4
+
 static void put(HANDLE out, const char *fmt, ...)
 {
     char line[512];
@@ -291,6 +322,7 @@ static void put(HANDLE out, const char *fmt, ...)
     if (out && out != INVALID_HANDLE_VALUE && n > 0)
         WriteFile(out, line, (DWORD)n, &wr, NULL);
 }
+
 int vk_check_main(void)
 {
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -350,6 +382,7 @@ int vk_check_main(void)
     put(out, "RESULT %d\n", best);
     return best;
 }
+
 static const char *next_tok(const char *s, const char **tok, int *len)
 {
     while (*s == ' ')
@@ -436,6 +469,7 @@ void vk_run(VkInfo *vi)
         wsprintfW(vi->err, L"code %08lX", (unsigned long)code);
     InterlockedExchange(&vi->done, 1);
 }
+
 int hw_gpus(HwGpu *out, int max)
 {
     HMODULE m = LoadLibraryW(L"dxgi.dll");
@@ -460,7 +494,9 @@ int hw_gpus(HwGpu *out, int max)
     IDXGIFactory1_Release(f);
     return n;
 }
+
 static const WCHAR GPU_KEY[] = L"Software\\Microsoft\\DirectX\\UserGpuPreferences";
+
 static void gpu_read(const WCHAR *exe, WCHAR *val, int cap)
 {
     HKEY k;
@@ -474,6 +510,7 @@ static void gpu_read(const WCHAR *exe, WCHAR *val, int cap)
         val[0] = 0;
     RegCloseKey(k);
 }
+
 static WCHAR *gpu_field(WCHAR *val)
 {
     for (WCHAR *s = val; *s; s++)
@@ -482,6 +519,7 @@ static WCHAR *gpu_field(WCHAR *val)
             return s;
     return NULL;
 }
+
 int gpupref_get(const WCHAR *dir)
 {
     WCHAR exe[MAX_PATH], val[512];
@@ -490,6 +528,7 @@ int gpupref_get(const WCHAR *dir)
     WCHAR *f = gpu_field(val);
     return f ? (int)(f[14] - L'0') : -1;
 }
+
 DWORD gpupref_set(const WCHAR *dir, int pref)
 {
     WCHAR exe[MAX_PATH], val[512], out[600];

@@ -3,6 +3,7 @@
 #include <emmintrin.h>
 #include <string.h>
 #include <stdio.h>
+
 #define NOINL __attribute__((noinline))
 #define D3D_OK 0
 #define E_CALL ((HRESULT)0x8876086cL)
@@ -13,21 +14,25 @@
 #define USAGE_DYNAMIC 0x200
 #define CREATE_MULTITHREADED 0x4
 #define VA_RELEASE_DEVICE 0x00521140u
+
 typedef struct { DWORD X, Y, Width, Height; float MinZ, MaxZ; } Viewport;
 typedef struct { DWORD Format, Type, Usage, Pool, MSType, MSQuality, Width, Height; } SurfDesc;
 typedef struct { DWORD Format, Type, Usage, Pool, Size, FVF; } BufDesc;
 typedef struct { const char *Name; UINT Passes, Annotations; } TechDesc;
 typedef ULONG(WINAPI *Ref_t)(void *);
+
 static inline DWORD tid_now(void)
 {
     DWORD t;
     __asm__ volatile("movl %%fs:0x24, %0" : "=r"(t));
     return t;
 }
+
 enum { T_DEV, T_VB, T_IB, T_TEX, T_CUBE, T_VOLTEX, T_SURF, T_VOL, T_SB, T_QUERY, T_SC, T_FX, T_N };
 static const char *const TNAME[T_N] = {"dev", "vb", "ib", "tex", "cube", "voltex", "surf", "vol", "sb", "query",
                                        "sc", "fx"};
 static const int NSLOT[T_N] = {119, 14, 14, 22, 22, 22, 17, 11, 6, 8, 10, 79};
+
 static volatile int g_on;
 static int g_armed, g_verify;
 static DWORD g_tid;
@@ -38,8 +43,10 @@ static volatile int g_fx_other;
 static void *g_dorig[119], *g_forig[79];
 static volatile const char *g_off_req;
 static int g_nlocked;
+
 static uintptr_t g_rt_lo, g_rt_size;
 static int g_in_rt;
+
 #define FROM_RT(ret) ((uintptr_t)(ret) - g_rt_lo < g_rt_size)
 #define ON_MAIN() (g_on && !g_in_rt && tid_now() == g_tid && !FROM_RT(__builtin_return_address(0)))
 #define RT_REENTRY() (g_on && tid_now() == g_tid)
@@ -54,6 +61,7 @@ static uint64_t g_bytes, g_upbytes, g_canbytes, g_sync_ticks;
 static volatile uint64_t g_work_ticks;
 static volatile uint32_t g_nfail, g_fail_id, g_bad_passes, g_bad_pdesc, g_bad_get, g_bad_stream;
 static volatile HRESULT g_fail_hr;
+
 static inline void ok_(HRESULT hr, uint32_t id)
 {
     if (hr < 0) {
@@ -71,6 +79,7 @@ static HANDLE g_ev_work, g_ev_main;
 static volatile LONG g_wsleep, g_mwait;
 static uint64_t g_spin_ticks, g_stuck_ticks, g_exit_ticks;
 static volatile LONG g_exiting;
+
 typedef uint8_t *(*Exec)(uint8_t *);
 #define RING_BYTES (4u << 20)
 #define PUB_BYTES 8192u
@@ -92,6 +101,7 @@ static uint8_t *g_data, *g_dend, *g_dw;
 static uint8_t *volatile g_drel;
 static volatile uintptr_t g_guard_top, g_guard_eip;
 static volatile LONG g_guard_hits;
+
 static void wake_worker(void)
 {
     g_nwake++;
@@ -100,6 +110,7 @@ static void wake_worker(void)
     else
         SetEvent(g_ev_work);
 }
+
 static void q_publish(void)
 {
     g_wpub = g_w;
@@ -112,10 +123,12 @@ static void q_publish(void)
 static void dt_dump_stuck(void);
 static volatile int g_sync_why = -1, g_sync_idx = -1;
 static HANDLE g_worker;
+
 static int worker_gone(void)
 {
     return g_worker && WaitForSingleObject(g_worker, 0) == WAIT_OBJECT_0;
 }
+
 static NOINL void dt_abandon(const char *why)
 {
     g_on = 0;
@@ -123,6 +136,7 @@ static NOINL void dt_abandon(const char *why)
     InterlockedExchangePointer((void *volatile *)&g_rd, g_w);
     tlog("d3d thread: off - the queue dropped (%s)", why);
 }
+
 static NOINL void wait_rd(uint8_t *from, uint8_t *want)
 {
     uint64_t t0 = qpc(), spin_end = t0 + g_spin_ticks;
@@ -163,11 +177,13 @@ static NOINL void wait_rd(uint8_t *from, uint8_t *want)
         }
     }
 }
+
 static uint8_t *x_wrap(uint8_t *c)
 {
     (void)c;
     return g_ring;
 }
+
 static NOINL uint8_t *ring_room(uint32_t n)
 {
     for (;;) {
@@ -191,6 +207,7 @@ static NOINL uint8_t *ring_room(uint32_t n)
         wait_rd(rd, NULL);
     }
 }
+
 static inline void *q_alloc(uint32_t n)
 {
     uint8_t *p = g_w;
@@ -201,11 +218,13 @@ static inline void *q_alloc(uint32_t n)
     g_bytes += n;
     return p;
 }
+
 static inline void q_end(void)
 {
     if ((uint32_t)(g_w - g_wpub) >= PUB_BYTES)
         q_publish();
 }
+
 static NOINL void q_sync(int why)
 {
     g_nsync[why]++;
@@ -218,6 +237,7 @@ static NOINL void q_sync(int why)
         g_sync_ticks += qpc() - t;
     }
 }
+
 static void data_release(void)
 {
     uint32_t n = g_dq_rel, lim = g_dq_pub;
@@ -225,9 +245,11 @@ static void data_release(void)
         return;
     while (n != lim && g_dq[n & (DQ_N - 1)].done)
         n++;
+
     g_drel = n != lim ? g_dq[n & (DQ_N - 1)].start : g_dq[(n - 1) & (DQ_N - 1)].end;
     g_dq_rel = n;
 }
+
 static uint8_t *data_alloc(uint32_t len, uint32_t *slot)
 {
     uint32_t need = (len + 15) & ~15u;
@@ -261,6 +283,7 @@ static uint8_t *data_alloc(uint32_t len, uint32_t *slot)
     g_dw += need;
     return b->start;
 }
+
 static LONG CALLBACK dt_guard(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_RECORD *er = ep->ExceptionRecord;
@@ -278,9 +301,11 @@ static LONG CALLBACK dt_guard(EXCEPTION_POINTERS *ep)
         g_off_req = "the engine wrote past the end of the data arena";
     return EXCEPTION_CONTINUE_EXECUTION;
 }
+
 static uint16_t g_fcw = 0xffff;
 static uint32_t g_fmx = 0xffffffff;
 typedef struct { Exec fn; uint32_t cw, mx; } CFpu;
+
 static uint8_t *x_fpu(uint8_t *p)
 {
     CFpu *c = (CFpu *)p;
@@ -289,6 +314,7 @@ static uint8_t *x_fpu(uint8_t *p)
     _mm_setcsr(c->mx);
     return p + sizeof *c;
 }
+
 static NOINL void fpu_rec(uint16_t cw, uint32_t mx)
 {
     g_fcw = cw;
@@ -298,6 +324,7 @@ static NOINL void fpu_rec(uint16_t cw, uint32_t mx)
     c->cw = cw;
     c->mx = mx;
 }
+
 static inline void fpu_track(void)
 {
     uint16_t cw;
@@ -306,6 +333,7 @@ static inline void fpu_track(void)
     if (cw != g_fcw || mx != g_fmx)
         fpu_rec(cw, mx);
 }
+
 #define PIN_BITS 13
 #define PIN_N (1u << PIN_BITS)
 #define PIN_MAX (PIN_N / 2)
@@ -313,6 +341,7 @@ static struct { void *p; uint32_t ep; } g_pin[PIN_N];
 static uint32_t g_ep = 1, g_pn;
 static void *g_plist[PIN_MAX];
 typedef struct { Exec fn; uint32_t n; void *o[]; } CUnpin;
+
 static uint8_t *x_unpin(uint8_t *p)
 {
     CUnpin *c = (CUnpin *)p;
@@ -331,6 +360,7 @@ static NOINL void pin_flush(void)
     g_ep++;
     q_end();
 }
+
 static void pin_release_now(void)
 {
     for (uint32_t i = 0; i < g_pn; i++)
@@ -338,6 +368,7 @@ static void pin_release_now(void)
     g_pn = 0;
     g_ep++;
 }
+
 static inline void pin(void *o)
 {
     if (!o)
@@ -356,11 +387,13 @@ static inline void pin(void *o)
     if (g_pn >= PIN_MAX)
         pin_flush();
 }
+
 typedef struct { void **vt; int type; void *orig[119], *hook[119]; } Vt;
 #define VT_MAX 64
 static Vt g_vts[VT_MAX];
 static volatile LONG g_nvts;
 static CRITICAL_SECTION g_vtcs;
+
 static Vt *vt_find(void **vt)
 {
     int n = g_nvts;
@@ -369,6 +402,7 @@ static Vt *vt_find(void **vt)
             return &g_vts[i];
     return NULL;
 }
+
 static void *vt_orig(void *o, int slot)
 {
     void **vt = *(void ***)o;
@@ -394,6 +428,7 @@ uintptr_t __cdecl dt_sync_c(uint32_t i, uintptr_t ret)
     }
     return (uintptr_t)e->orig;
 }
+
 __asm__(".intel_syntax noprefix\n"
         ".globl _dt_sync_entry\n"
         "_dt_sync_entry:\n"
@@ -410,6 +445,7 @@ __asm__(".intel_syntax noprefix\n"
         "  pop eax\n"
         "  ret\n"
         ".att_syntax\n");
+
 static void *sync_thunk(void *orig, int type, int slot)
 {
     if (g_nse >= SYNC_MAX)
@@ -425,8 +461,10 @@ static void *sync_thunk(void *orig, int type, int slot)
     *(int32_t *)(t + 6) = (int32_t)((uintptr_t)dt_sync_entry - (uintptr_t)(t + 10));
     return t;
 }
+
 static void *const *const HOOKS[T_N];
 #define S_ ((void *)1)
+
 static int vt_patch(void **vt, int type)
 {
     EnterCriticalSection(&g_vtcs);
@@ -458,16 +496,19 @@ static int vt_patch(void **vt, int type)
     LeaveCriticalSection(&g_vtcs);
     return ok;
 }
+
 static inline void seen(void *o, int type)
 {
     if (o && !vt_find(*(void ***)o))
         vt_patch(*(void ***)o, type);
 }
+
 static void release(void *o)
 {
     if (o)
         ((Ref_t)(*(void ***)o)[2])(o);
 }
+
 static struct { void *vb; UINT off, st; int ok; } g_ss[16];
 static void *g_ibs;
 static int g_ib_ok, g_sbrec;
@@ -476,17 +517,20 @@ static int g_rt_ok;
 static Viewport g_vp;
 static RECT g_sc;
 static int g_vp_ok, g_sc_ok;
+
 static void shadows_lost(void)
 {
     for (int i = 0; i < 16; i++)
         g_ss[i].ok = 0;
     g_ib_ok = g_vp_ok = g_sc_ok = 0;
 }
+
 static void shadows_unknown(void)
 {
     shadows_lost();
     g_rt_ok = 0;
 }
+
 static void rt_refresh(void)
 {
     typedef HRESULT(WINAPI *G1)(void *, DWORD, void **);
@@ -509,6 +553,7 @@ static void rt_refresh(void)
     }
     g_rt_ok = 1;
 }
+
 static void shadows_init(void)
 {
     rt_refresh();
@@ -517,6 +562,7 @@ static void shadows_init(void)
     g_sc_ok = ((HRESULT(WINAPI *)(void *, RECT *))g_dorig[76])(g_dev, &g_sc) == D3D_OK;
     g_sbrec = 0;
 }
+
 static void dt_off_now(const char *why)
 {
     if (!g_on)
@@ -530,11 +576,13 @@ static void dt_off_now(const char *why)
              "(eip %08lx) - into the guard, not into the game's memory", (long)g_guard_hits, (void *)g_data,
              (void *)g_dend, (unsigned long)(g_guard_top - (uintptr_t)g_dend), (unsigned long)g_guard_eip);
 }
+
 static void dt_off_req(const char *why)
 {
     if (!g_off_req)
         g_off_req = why;
 }
+
 static int vt_intact(void)
 {
     int n = g_nvts;
@@ -549,6 +597,7 @@ static int vt_intact(void)
     }
     return 1;
 }
+
 typedef struct { Exec fn; uint32_t slot; DWORD a[6]; } CD;
 typedef HRESULT(WINAPI *D0)(void *);
 typedef HRESULT(WINAPI *D1)(void *, DWORD);
@@ -556,6 +605,7 @@ typedef HRESULT(WINAPI *D2)(void *, DWORD, DWORD);
 typedef HRESULT(WINAPI *D3)(void *, DWORD, DWORD, DWORD);
 typedef HRESULT(WINAPI *D4)(void *, DWORD, DWORD, DWORD, DWORD);
 typedef HRESULT(WINAPI *D6)(void *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+
 static uint8_t *x_d0(uint8_t *p)
 {
     CD *c = (CD *)p;
@@ -592,6 +642,7 @@ static uint8_t *x_d6(uint8_t *p)
     ok_(((D6)g_dorig[c->slot])(g_dev, c->a[0], c->a[1], c->a[2], c->a[3], c->a[4], c->a[5]), c->slot);
     return p + 32;
 }
+
 static inline void rd0(uint32_t s)
 {
     CD *c = q_alloc(8);
@@ -637,6 +688,7 @@ static inline void rd4(uint32_t s, DWORD a, DWORD b, DWORD d, DWORD e)
     c->a[3] = e;
     q_end();
 }
+
 typedef struct { Exec fn; uint32_t slot; DWORD a; uint32_t n; uint32_t d[]; } CDp;
 static uint8_t *x_dp0(uint8_t *p)
 {
@@ -660,6 +712,7 @@ static inline void rdp(Exec fn, uint32_t s, DWORD a, const void *src, uint32_t n
     memcpy(c->d, src, n);
     q_end();
 }
+
 typedef struct { Exec fn; uint32_t slot, start, count, n; uint32_t d[]; } CDc;
 static uint8_t *x_dc(uint8_t *p)
 {
@@ -668,6 +721,7 @@ static uint8_t *x_dc(uint8_t *p)
         c->slot);
     return p + sizeof *c + c->n;
 }
+
 INL HRESULT consts(void *d, uint32_t slot, UINT start, const void *v, UINT count, uint32_t esize)
 {
     typedef HRESULT(WINAPI *F)(void *, UINT, const void *, UINT);
@@ -688,16 +742,19 @@ INL HRESULT consts(void *d, uint32_t slot, UINT start, const void *v, UINT count
     q_end();
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_vsf(void *d, UINT s, const void *v, UINT n) { return consts(d, 94, s, v, n, 16); }
 static HRESULT WINAPI h_vsi(void *d, UINT s, const void *v, UINT n) { return consts(d, 96, s, v, n, 16); }
 static HRESULT WINAPI h_vsb(void *d, UINT s, const void *v, UINT n) { return consts(d, 98, s, v, n, 4); }
 static HRESULT WINAPI h_psf(void *d, UINT s, const void *v, UINT n) { return consts(d, 109, s, v, n, 16); }
 static HRESULT WINAPI h_psi(void *d, UINT s, const void *v, UINT n) { return consts(d, 111, s, v, n, 16); }
 static HRESULT WINAPI h_psb(void *d, UINT s, const void *v, UINT n) { return consts(d, 113, s, v, n, 4); }
+
 #define DPASS0(slot) if (!ON_MAIN()) return ((D0)g_dorig[slot])(d)
 #define DPASS1(slot, a) if (!ON_MAIN()) return ((D1)g_dorig[slot])(d, (DWORD)(a))
 #define DPASS2(slot, a, b) if (!ON_MAIN()) return ((D2)g_dorig[slot])(d, (DWORD)(a), (DWORD)(b))
 #define DPASS3(slot, a, b, c) if (!ON_MAIN()) return ((D3)g_dorig[slot])(d, (DWORD)(a), (DWORD)(b), (DWORD)(c))
+
 static HRESULT WINAPI h_beginscene(void *d)
 {
     DPASS0(41);
@@ -812,6 +869,7 @@ static HRESULT WINAPI h_dip(void *d, DWORD t, INT b, UINT mi, UINT nv, UINT si, 
     q_end();
     return D3D_OK;
 }
+
 typedef struct { Exec fn; uint32_t n; void *o; UINT off, st; } CChk;
 static uint8_t *x_chkstream(uint8_t *p)
 {
@@ -847,6 +905,7 @@ static void rec_chk(Exec fn, UINT n, void *o, UINT off, UINT st)
     c->st = st;
     q_end();
 }
+
 static HRESULT WINAPI h_stream(void *d, UINT n, void *vb, UINT off, UINT st)
 {
     if (!ON_MAIN()) {
@@ -870,6 +929,7 @@ static HRESULT WINAPI h_stream(void *d, UINT n, void *vb, UINT off, UINT st)
     rd4(100, n, (DWORD)(uintptr_t)vb, off, st);
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_ib(void *d, void *ib)
 {
     if (!ON_MAIN()) {
@@ -891,6 +951,7 @@ static HRESULT WINAPI h_ib(void *d, void *ib)
     rd1(104, (DWORD)(uintptr_t)ib);
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_setxf(void *d, DWORD st, const void *m)
 {
     if (!ON_MAIN() || !m)
@@ -962,6 +1023,7 @@ static HRESULT WINAPI h_setsc(void *d, const RECT *r)
     }
     return D3D_OK;
 }
+
 typedef struct { Exec fn; DWORD count, flags, color; float z; DWORD stencil; uint32_t d[]; } CClear;
 typedef HRESULT(WINAPI *Clear_t)(void *, DWORD, const void *, DWORD, DWORD, float, DWORD);
 static uint8_t *x_clear(uint8_t *p)
@@ -993,6 +1055,7 @@ static HRESULT WINAPI h_clear(void *d, DWORD count, const void *rects, DWORD fla
     q_end();
     return D3D_OK;
 }
+
 static UINT prim_verts(DWORD type, UINT n)
 {
     switch (type) {
@@ -1004,6 +1067,7 @@ static UINT prim_verts(DWORD type, UINT n)
     }
     return 0;
 }
+
 typedef struct { Exec fn; DWORD type, count, stride, n; uint32_t d[]; } CUp1;
 typedef HRESULT(WINAPI *DPUP_t)(void *, DWORD, UINT, const void *, UINT);
 static uint8_t *x_dpup(uint8_t *p)
@@ -1034,6 +1098,7 @@ static HRESULT WINAPI h_dpup(void *d, DWORD type, UINT count, const void *v, UIN
     q_end();
     return D3D_OK;
 }
+
 typedef struct { Exec fn; DWORD type, minidx, nverts, count, ifmt, stride, ioff, n; uint32_t d[]; } CUp2;
 typedef HRESULT(WINAPI *DIPUP_t)(void *, DWORD, UINT, UINT, UINT, const void *, DWORD, const void *, UINT);
 static uint8_t *x_dipup(uint8_t *p)
@@ -1073,6 +1138,7 @@ static HRESULT WINAPI h_dipup(void *d, DWORD type, UINT minidx, UINT nverts, UIN
     q_end();
     return D3D_OK;
 }
+
 typedef struct { Exec fn; void *src, *dst; DWORD filter, has; RECT sr, dr; } CStretch;
 typedef HRESULT(WINAPI *Stretch_t)(void *, void *, const RECT *, void *, const RECT *, DWORD);
 static uint8_t *x_stretch(uint8_t *p)
@@ -1102,6 +1168,7 @@ static HRESULT WINAPI h_stretch(void *d, void *src, const RECT *sr, void *dst, c
     q_end();
     return D3D_OK;
 }
+
 typedef struct { Exec fn; void *s; DWORD has, color; RECT r; } CFill;
 typedef HRESULT(WINAPI *Fill_t)(void *, void *, const RECT *, DWORD);
 static uint8_t *x_fill(uint8_t *p)
@@ -1125,6 +1192,7 @@ static HRESULT WINAPI h_colorfill(void *d, void *s, const RECT *r, DWORD color)
     q_end();
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_setrt(void *d, DWORD i, void *s)
 {
     if (!ON_MAIN()) {
@@ -1155,6 +1223,7 @@ static HRESULT WINAPI h_setrt(void *d, DWORD i, void *s)
     }
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_setds(void *d, void *s)
 {
     if (!ON_MAIN()) {
@@ -1168,6 +1237,7 @@ static HRESULT WINAPI h_setds(void *d, void *s)
     g_ds = s;
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_getrt(void *d, DWORD i, void **pp)
 {
     typedef HRESULT(WINAPI *G)(void *, DWORD, void **);
@@ -1189,6 +1259,7 @@ static HRESULT WINAPI h_getrt(void *d, DWORD i, void **pp)
     ((Ref_t)(*(void ***)s)[1])(s);
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_getds(void *d, void **pp)
 {
     typedef HRESULT(WINAPI *G)(void *, void **);
@@ -1210,6 +1281,7 @@ static HRESULT WINAPI h_getds(void *d, void **pp)
     ((Ref_t)(*(void ***)s)[1])(s);
     return D3D_OK;
 }
+
 static HRESULT WINAPI h_getvp(void *d, Viewport *vp)
 {
     typedef HRESULT(WINAPI *G)(void *, Viewport *);
@@ -1229,6 +1301,7 @@ static HRESULT WINAPI h_getvp(void *d, Viewport *vp)
     }
     return hr;
 }
+
 static HRESULT WINAPI h_getsc(void *d, RECT *r)
 {
     typedef HRESULT(WINAPI *G)(void *, RECT *);
@@ -1248,6 +1321,7 @@ static HRESULT WINAPI h_getsc(void *d, RECT *r)
     }
     return hr;
 }
+
 typedef HRESULT(WINAPI *Present_t)(void *, const RECT *, const RECT *, HWND, const void *);
 static HRESULT WINAPI h_present(void *d, const RECT *a, const RECT *b, HWND w, const void *r)
 {
@@ -1264,6 +1338,7 @@ static HRESULT WINAPI h_present(void *d, const RECT *a, const RECT *b, HWND w, c
     g_in_rt--;
     return hr;
 }
+
 static HRESULT WINAPI h_reset(void *d, void *pp)
 {
     typedef HRESULT(WINAPI *R)(void *, void *);
@@ -1278,6 +1353,7 @@ static HRESULT WINAPI h_reset(void *d, void *pp)
     shadows_init();
     return hr;
 }
+
 static HRESULT WINAPI h_createsb(void *d, DWORD type, void **pp)
 {
     typedef HRESULT(WINAPI *C)(void *, DWORD, void **);
@@ -1328,6 +1404,7 @@ typedef struct {
 #define DYN_N 1024
 static Dyn g_dyn[DYN_N];
 static CRITICAL_SECTION g_dyncs;
+
 static Dyn *dyn_slot(void *b, int add)
 {
     uint32_t h = ((uint32_t)(uintptr_t)b * 2654435761u) >> 22;
@@ -1339,6 +1416,7 @@ static Dyn *dyn_slot(void *b, int add)
     }
     return NULL;
 }
+
 static void dyn_created(void *b, UINT size, DWORD usage, int ib)
 {
     static int logged;
@@ -1357,6 +1435,7 @@ static void dyn_created(void *b, UINT size, DWORD usage, int ib)
     }
     LeaveCriticalSection(&g_dyncs);
 }
+
 static Dyn *dyn_get(void *b)
 {
     Dyn *e = dyn_slot(b, 0);
@@ -1368,6 +1447,7 @@ static Dyn *dyn_get(void *b)
     dyn_created(b, bd.Size, bd.Usage, bd.Type == 7  );
     return dyn_slot(b, 0);
 }
+
 static HRESULT WINAPI h_createtex(void *d, UINT w, UINT h, UINT l, DWORD u, DWORD f, DWORD pool, void **pp,
                                   HANDLE *sh)
 {
@@ -1468,6 +1548,7 @@ static HRESULT WINAPI h_getbb(void *d, UINT sc, UINT i, DWORD type, void **pp)
         seen(*pp, T_SURF);
     return hr;
 }
+
 typedef HRESULT(WINAPI *Lock_t)(void *, UINT, UINT, void **, DWORD);
 typedef HRESULT(WINAPI *Unlock_t)(void *);
 typedef struct {
@@ -1480,6 +1561,7 @@ typedef struct {
     uint8_t *blk;
     uint32_t slot;
 } CUp;
+
 static uint8_t *x_up(uint8_t *p)
 {
     CUp *c = (CUp *)p;
@@ -1494,6 +1576,7 @@ static uint8_t *x_up(uint8_t *p)
     data_release();
     return p + sizeof *c;
 }
+
 static void canary_fill(uint8_t *b, UINT from, UINT n, uint32_t can)
 {
     UINT i = from, end = from + n;
@@ -1504,6 +1587,7 @@ static void canary_fill(uint8_t *b, UINT from, UINT n, uint32_t can)
     for (; i < end; i++)
         b[i] = (uint8_t)(can >> 8 * (i & 3));
 }
+
 static UINT slack_written(const uint8_t *b, UINT from, UINT n, uint32_t can)
 {
     UINT i = from + n;
@@ -1517,6 +1601,7 @@ static UINT slack_written(const uint8_t *b, UINT from, UINT n, uint32_t can)
             break;
     return i - from;
 }
+
 static inline UINT can_head(const Dyn *e)
 {
     return e->used < CAN_HEAD ? e->used : CAN_HEAD;
@@ -1526,6 +1611,7 @@ static inline UINT can_tail(const Dyn *e)
     UINT rest = e->used - can_head(e);
     return rest < CAN_TAIL ? rest : CAN_TAIL;
 }
+
 static void dyn_overrun(Dyn *e, UINT head, int at_end)
 {
     g_nover++;
@@ -1543,6 +1629,7 @@ static void dyn_overrun(Dyn *e, UINT head, int at_end)
     else
         e->sync = 1;
 }
+
 INL HRESULT buf_lock(void *b, UINT off, UINT size, void **pp, DWORD fl)
 {
     Lock_t o = (Lock_t)vt_orig(b, 11);
@@ -1622,10 +1709,12 @@ INL HRESULT buf_unlock(void *b)
     }
     return o(b);
 }
+
 static HRESULT WINAPI h_vblock(void *b, UINT off, UINT size, void **pp, DWORD fl) { return buf_lock(b, off, size, pp, fl); }
 static HRESULT WINAPI h_vbunlock(void *b) { return buf_unlock(b); }
 static HRESULT WINAPI h_iblock(void *b, UINT off, UINT size, void **pp, DWORD fl) { return buf_lock(b, off, size, pp, fl); }
 static HRESULT WINAPI h_ibunlock(void *b) { return buf_unlock(b); }
+
 static HRESULT WINAPI h_texsurf(void *t, UINT l, void **pp)
 {
     HRESULT hr = ((HRESULT(WINAPI *)(void *, UINT, void **))vt_orig(t, 18))(t, l, pp);
@@ -1667,6 +1756,7 @@ static HRESULT WINAPI h_scpresent(void *sc, const RECT *a, const RECT *b, HWND w
     g_in_rt--;
     return hr;
 }
+
 typedef struct { Exec fn; void *o; void *f; DWORD a; uint32_t id; } CObj;
 static uint8_t *x_obj0(uint8_t *p)
 {
@@ -1716,12 +1806,14 @@ static HRESULT WINAPI h_qissue(void *q, DWORD fl)
     rec_obj(x_obj1, q, f, fl, T_QUERY << 8 | 6);
     return D3D_OK;
 }
+
 typedef struct { Exec fn; uint32_t slot; void *fx; DWORD a, b, c; } CF;
 typedef HRESULT(WINAPI *F0)(void *);
 typedef HRESULT(WINAPI *F1)(void *, DWORD);
 typedef HRESULT(WINAPI *F2)(void *, DWORD, DWORD);
 typedef HRESULT(WINAPI *F3)(void *, DWORD, DWORD, DWORD);
 #define FID(slot) (T_FX << 8 | (slot))
+
 static uint8_t *x_f0(uint8_t *p)
 {
     CF *c = (CF *)p;
@@ -1760,6 +1852,7 @@ static inline void rf(Exec fn, uint32_t n, uint32_t slot, void *fx, DWORD a, DWO
         c->c = d;
     q_end();
 }
+
 typedef struct { Exec fn; uint32_t slot; void *fx; DWORD h, cnt, n, n4; uint32_t d[]; } CFd;
 static uint8_t *x_fp(uint8_t *p)
 {
@@ -1792,6 +1885,7 @@ static uint8_t *x_fraw(uint8_t *p)
         FID(c->slot));
     return p + sizeof *c + c->n4;
 }
+
 static inline CFd *rfd(Exec fn, uint32_t slot, void *fx, DWORD h, DWORD cnt, uint32_t n)
 {
     uint32_t n4 = (n + 3) & ~3u;
@@ -1805,6 +1899,7 @@ static inline CFd *rfd(Exec fn, uint32_t slot, void *fx, DWORD h, DWORD cnt, uin
     c->n4 = n4;
     return c;
 }
+
 INL HRESULT fx_ptr(uint32_t slot, void *fx, DWORD h, const void *v, uint32_t n)
 {
     typedef HRESULT(WINAPI *F)(void *, DWORD, const void *);
@@ -1819,6 +1914,7 @@ INL HRESULT fx_ptr(uint32_t slot, void *fx, DWORD h, const void *v, uint32_t n)
     q_end();
     return D3D_OK;
 }
+
 INL HRESULT fx_arr(uint32_t slot, void *fx, DWORD h, const void *v, UINT cnt, uint32_t esize)
 {
     typedef HRESULT(WINAPI *F)(void *, DWORD, const void *, UINT);
@@ -1834,6 +1930,7 @@ INL HRESULT fx_arr(uint32_t slot, void *fx, DWORD h, const void *v, UINT cnt, ui
     q_end();
     return D3D_OK;
 }
+
 INL HRESULT fx_parr(uint32_t slot, void *fx, DWORD h, const void **v, UINT cnt)
 {
     typedef HRESULT(WINAPI *F)(void *, DWORD, const void **, UINT);
@@ -1854,6 +1951,7 @@ INL HRESULT fx_parr(uint32_t slot, void *fx, DWORD h, const void **v, UINT cnt)
     q_end();
     return D3D_OK;
 }
+
 static HRESULT WINAPI e_vec(void *fx, DWORD h, const void *v) { return fx_ptr(34, fx, h, v, 16); }
 static HRESULT WINAPI e_mtx(void *fx, DWORD h, const void *m) { return fx_ptr(38, fx, h, m, 64); }
 static HRESULT WINAPI e_mtxT(void *fx, DWORD h, const void *m) { return fx_ptr(44, fx, h, m, 64); }
@@ -1870,6 +1968,7 @@ static HRESULT WINAPI e_marr(void *fx, DWORD h, const void *v, UINT n) { return 
 static HRESULT WINAPI e_mTarr(void *fx, DWORD h, const void *v, UINT n) { return fx_arr(46, fx, h, v, n, 64); }
 static HRESULT WINAPI e_mparr(void *fx, DWORD h, const void **v, UINT n) { return fx_parr(42, fx, h, v, n); }
 static HRESULT WINAPI e_mTparr(void *fx, DWORD h, const void **v, UINT n) { return fx_parr(48, fx, h, v, n); }
+
 static int g_raw;
 #define E_NOTIMPL_ ((HRESULT)0x80004001L)
 static HRESULT WINAPI e_raw(void *fx, DWORD h, const void *v, UINT off, UINT n)
@@ -1894,6 +1993,7 @@ static HRESULT WINAPI e_raw(void *fx, DWORD h, const void *v, UINT off, UINT n)
     q_end();
     return D3D_OK;
 }
+
 static HRESULT WINAPI e_bool(void *fx, DWORD h, BOOL v)
 {
     if (!ON_MAIN())
@@ -1932,6 +2032,7 @@ static HRESULT WINAPI e_range(void *fx, DWORD h, UINT a, UINT b)
     rf(x_f3, 24, 56, fx, h, a, b);
     return D3D_OK;
 }
+
 typedef struct { void *fx; DWORD tech; int tech_ok; } FxI;
 #define FX_MAX 64
 static FxI g_fxi[FX_MAX];
@@ -1940,6 +2041,7 @@ typedef struct { void *fx; DWORD tech; UINT passes; } PassC;
 #define PC_MAX 256
 static PassC g_pc[PC_MAX];
 static int g_npc;
+
 static FxI *fx_get(void *fx)
 {
     static FxI *last;
@@ -1955,6 +2057,7 @@ static FxI *fx_get(void *fx)
     f->tech_ok = 0;
     return last = f;
 }
+
 static int passes_of(void *fx, DWORD tech)
 {
     for (int i = 0; i < g_npc; i++)
@@ -1972,6 +2075,7 @@ static int passes_of(void *fx, DWORD tech)
     }
     return (int)td.Passes;
 }
+
 static HRESULT WINAPI e_tech(void *fx, DWORD h)
 {
     if (!ON_MAIN())
@@ -1984,6 +2088,7 @@ static HRESULT WINAPI e_tech(void *fx, DWORD h)
     }
     return D3D_OK;
 }
+
 typedef struct { Exec fn; void *fx; DWORD flags; UINT passes; } CBegin;
 typedef HRESULT(WINAPI *Begin_t)(void *, UINT *, DWORD);
 static uint8_t *x_begin(uint8_t *p)
@@ -2065,6 +2170,7 @@ static HRESULT WINAPI e_applyblk(void *fx, DWORD h)
     rf(x_f1, 16, 75, fx, h, 0, 0);
     return D3D_OK;
 }
+
 static HRESULT WINAPI e_setsm(void *fx, void *mgr)
 {
     if (!ON_MAIN())
@@ -2075,11 +2181,13 @@ static HRESULT WINAPI e_setsm(void *fx, void *mgr)
         dt_off_req("ID3DXEffectStateManager");
     return hr;
 }
+
 #define PD_BITS 12
 #define PD_N (1u << PD_BITS)
 typedef struct { void *fx; DWORD h; uint32_t d[11]; } PD;
 static PD g_pd[PD_N];
 static uint32_t g_npd;
+
 static HRESULT WINAPI e_pdesc(void *fx, DWORD h, uint32_t *out)
 {
     typedef HRESULT(WINAPI *G)(void *, DWORD, uint32_t *);
@@ -2112,6 +2220,7 @@ static HRESULT WINAPI e_pdesc(void *fx, DWORD h, uint32_t *out)
     }
     return hr;
 }
+
 static void fx_forget(void *fx)
 {
     static PD keep[PD_N / 2];
@@ -2137,6 +2246,7 @@ static void fx_forget(void *fx)
         if (g_fxi[i].fx == fx)
             g_fxi[i].fx = NULL, g_fxi[i].tech_ok = 0;
 }
+
 static ULONG WINAPI e_release(void *fx)
 {
     if (!ON_MAIN())
@@ -2150,6 +2260,7 @@ static ULONG WINAPI e_release(void *fx)
         fx_forget(fx);
     return n;
 }
+
 static void *const DEV_HOOK[119] = {
       0, 0, 0, 0, 0, S_, 0, 0, 0, 0,
       S_, 0, 0, (void *)h_createsc, (void *)h_getsc_, 0, (void *)h_reset, (void *)h_present, (void *)h_getbb, 0,
@@ -2171,6 +2282,7 @@ static void *const DEV_HOOK[119] = {
       S_, (void *)h_psi, S_, (void *)h_psb, S_, S_, S_, S_, (void *)h_createquery};
 static void *const VB_HOOK[14] = {[11] = (void *)h_vblock, [12] = (void *)h_vbunlock};
 static void *const IB_HOOK[14] = {[11] = (void *)h_iblock, [12] = (void *)h_ibunlock};
+
 static void *const TEX_HOOK[22] = {[11] = S_, [16] = S_, [18] = (void *)h_texsurf, [19] = S_, [21] = S_};
 static void *const CUBE_HOOK[22] = {[11] = S_, [16] = S_, [18] = (void *)h_cubesurf, [19] = S_, [21] = S_};
 static void *const VOLTEX_HOOK[22] = {[11] = S_, [16] = S_, [18] = (void *)h_vollevel, [19] = S_, [21] = S_};
@@ -2191,6 +2303,7 @@ static void *const FX_HOOK[79] = {
       S_, (void *)e_setsm, S_, S_, S_, (void *)e_applyblk, S_, S_, (void *)e_raw};
 static void *const *const HOOKS[T_N] = {DEV_HOOK, VB_HOOK,  IB_HOOK, TEX_HOOK, CUBE_HOOK, VOLTEX_HOOK,
                                         SURF_HOOK, VOL_HOOK, SB_HOOK, Q_HOOK,   SC_HOOK,   FX_HOOK};
+
 static void worker_idle(uint8_t *rd)
 {
     uint64_t end = qpc() + g_spin_ticks;
@@ -2234,11 +2347,13 @@ static DWORD WINAPI worker(LPVOID unused)
     }
     return 0;
 }
+
 typedef void *(WINAPI *Create9_t)(UINT);
 typedef HRESULT(WINAPI *CreateDev_t)(void *, UINT, DWORD, HWND, DWORD, void *, void **);
 static FARPROC(WINAPI *o_gpa)(HMODULE, LPCSTR);
 static Create9_t o_create9;
 static CreateDev_t o_createdev;
+
 static HRESULT WINAPI h_createdev(void *d3d, UINT ad, DWORD type, HWND w, DWORD fl, void *pp, void **out)
 {
     HRESULT hr = o_createdev(d3d, ad, type, w, fl | CREATE_MULTITHREADED, pp, out);
@@ -2248,6 +2363,7 @@ static HRESULT WINAPI h_createdev(void *d3d, UINT ad, DWORD type, HWND w, DWORD 
     }
     return hr;
 }
+
 static void *WINAPI h_create9(UINT sdk)
 {
     void *d3d = o_create9(sdk);
@@ -2258,6 +2374,7 @@ static void *WINAPI h_create9(UINT sdk)
     }
     return d3d;
 }
+
 static int system_runtime(HMODULE m)
 {
     char path[MAX_PATH], sys[MAX_PATH];
@@ -2276,10 +2393,16 @@ static int system_runtime(HMODULE m)
     n = GetSystemDirectoryA(sys, MAX_PATH);
     return n && n < MAX_PATH && !lstrcmpiA(path, sys);
 }
+
 static FARPROC WINAPI h_gpa(HMODULE m, LPCSTR name)
 {
     FARPROC p = o_gpa(m, name);
     if (p && !IS_INTRESOURCE(name) && !lstrcmpA(name, "Direct3DCreate9") && g_armed) {
+        if (arena_dinput8_loaded()) {
+            g_armed = 0;
+            tlog("d3d thread: BFME Arena active in dinput8.dll - off");
+            return p;
+        }
         if (system_runtime(m)) {
             g_armed = 0;
             tlog("d3d thread: Windows' own Direct3D 9 runtime (method table inside the device) - off");
@@ -2290,11 +2413,13 @@ static FARPROC WINAPI h_gpa(HMODULE m, LPCSTR name)
     }
     return p;
 }
+
 void dt_reldev_c(void)
 {
     if (g_on && tid_now() == g_tid)
         dt_off_now("device released");
 }
+
 void d3dthread_exit(void)
 {
     if (!g_on)
@@ -2315,6 +2440,7 @@ void d3dthread_exit(void)
         SetEvent(g_ev_work);
     tlog("d3d thread: off (the process exits)");
 }
+
 void *o_reldev;
 void dt_reldev_hook(void);
 __asm__(".intel_syntax noprefix\n"
@@ -2327,6 +2453,7 @@ __asm__(".intel_syntax noprefix\n"
         "  pop ecx\n"
         "  jmp dword ptr [_o_reldev]\n"
         ".att_syntax\n");
+
 int cpu_cores(void)
 {
     typedef BOOL(WINAPI *GLPI)(SYSTEM_LOGICAL_PROCESSOR_INFORMATION *, DWORD *);
@@ -2345,6 +2472,7 @@ int cpu_cores(void)
         HeapFree(GetProcessHeap(), 0, b);
     if (!n)
         n = (int)si.dwNumberOfProcessors;
+
     DWORD_PTR pm, sm;
     if (GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm) && pm) {
         int k = __builtin_popcount((unsigned)pm);
@@ -2371,8 +2499,7 @@ int d3dthread_startup(void)
     }
     if (!hook_create(VA_RELEASE_DEVICE, (void *)dt_reldev_hook, &o_reldev))
         tlog("d3d thread: device release not hooked");
-    if (!g_cfg.fxprobe)
-        fxprobe_install();
+    fxprobe_install();
     InitializeCriticalSection(&g_vtcs);
     InitializeCriticalSection(&g_dyncs);
     g_armed = 1;
@@ -2394,11 +2521,13 @@ void d3dthread_effect(void *fx)
             dt_off_req("a second ID3DXEffect vtable");
     }
 }
+
 static int in_module(void *p, HMODULE m)
 {
     MEMORY_BASIC_INFORMATION mbi;
     return VirtualQuery(p, &mbi, sizeof mbi) && (HMODULE)mbi.AllocationBase == m;
 }
+
 static void discover(void)
 {
     typedef HRESULT(WINAPI *CB)(void *, UINT, DWORD, DWORD, DWORD, void **, HANDLE *);
@@ -2498,6 +2627,7 @@ static void discover(void)
         release(s);
     }
 }
+
 void d3dthread_device(void *dev)
 {
     if (!g_armed || g_on)
@@ -2581,6 +2711,7 @@ void d3dthread_device(void *dev)
          dev, (unsigned long)g_rt_lo, (unsigned long)g_rt_size, (void *)g_fxvt, (int)g_nvts, g_nse,
          p_wait ? "WaitOnAddress" : "events");
 }
+
 void d3dthread_report(int frames)
 {
     if (!g_on || frames <= 0)
@@ -2618,6 +2749,7 @@ void d3dthread_report(int frames)
     l_upb = upb;
     l_st = st;
     l_wt = wt;
+
     n = 0;
     static uint32_t l_se[SYNC_MAX];
     for (int i = 0; i < g_nse && n < (int)sizeof buf - 40; i++) {
@@ -2642,6 +2774,7 @@ void d3dthread_report(int frames)
         tlog("d3d thread: Begin pass count MISMATCH x%u (total)", g_bad_passes);
     l_bp = g_bad_passes;
 }
+
 static const struct { void *f; const char *n; } XNAME[] = {
     {(void *)x_wrap, "wrap"}, {(void *)x_fpu, "fpu"}, {(void *)x_unpin, "unpin"}, {(void *)x_d0, "dev0"},
     {(void *)x_d1, "dev1"}, {(void *)x_d2, "dev2"}, {(void *)x_d3, "dev3"}, {(void *)x_d4, "dev4"},
@@ -2652,6 +2785,7 @@ static const struct { void *f; const char *n; } XNAME[] = {
     {(void *)x_f1, "fx1"}, {(void *)x_f2, "fx2"}, {(void *)x_f3, "fx3"}, {(void *)x_fp, "fxp"}, {(void *)x_fa, "fxa"},
     {(void *)x_fpa, "fxpa"}, {(void *)x_fraw, "fxraw"}, {(void *)x_begin, "begin"},
 };
+
 static int code_name(uintptr_t a, char *out, int cap)
 {
     MEMORY_BASIC_INFORMATION mbi;
@@ -2669,6 +2803,7 @@ static int code_name(uintptr_t a, char *out, int cap)
     snprintf(out, cap, "%s+%lx", b, (unsigned long)(a - (uintptr_t)m));
     return 1;
 }
+
 static void scan_stack(const char *who, uintptr_t eip, uintptr_t esp, int words)
 {
     char line[900], nm[96];
@@ -2677,12 +2812,22 @@ static void scan_stack(const char *who, uintptr_t eip, uintptr_t esp, int words)
         snprintf(nm, sizeof nm, "%08lx", (unsigned long)eip);
     n += snprintf(line + n, sizeof line - n, "%s, stack:", nm);
     int found = 0;
+    uintptr_t reg_lo = 0, reg_hi = 0;
     for (int i = 0; i < words && found < 24 && n < (int)sizeof line - 100; i++) {
         uintptr_t v;
-        MEMORY_BASIC_INFORMATION mbi;
         uintptr_t at = esp + 4 * (uintptr_t)i;
-        if ((i & 1023) == 0 && (!VirtualQuery((void *)at, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT))
-            break;
+        if (at < reg_lo || at + sizeof(uintptr_t) > reg_hi) {
+            MEMORY_BASIC_INFORMATION mbi;
+            if (!VirtualQuery((const void *)at, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+                (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0 ||
+                (mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                                PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) == 0)
+                break;
+            reg_lo = (uintptr_t)mbi.BaseAddress;
+            reg_hi = reg_lo + mbi.RegionSize;
+            if (at + sizeof(uintptr_t) > reg_hi)
+                break;
+        }
         v = *(volatile uintptr_t *)at;
         if (code_name(v, nm, sizeof nm)) {
             n += snprintf(line + n, sizeof line - n, " %s", nm);
@@ -2691,6 +2836,7 @@ static void scan_stack(const char *who, uintptr_t eip, uintptr_t esp, int words)
     }
     tlog("%s", line);
 }
+
 static void dt_dump_stuck(void)
 {
     uint8_t *c = g_rd;

@@ -1,5 +1,6 @@
 #include "turbo.h"
 #include <emmintrin.h>
+
 #define VA_DEC_SCALAR 0x005b19c0u
 #define VA_DEC_QUAT   0x005b1c00u
 #define CH_FRAMES  0x0c
@@ -8,10 +9,12 @@
 #define CH_INIT    0x18
 #define CH_DATA    0x28
 #define TABLE_BUDGET (24u << 20)
+
 typedef void(THISCALL *Dec_t)(void *ch, float *src, uint32_t s, uint32_t f, float *o0, float *o1);
 static Dec_t o_scalar, o_quat;
 
 static volatile uint32_t g_calls[2], g_restarts[2], g_steps[2], g_far[2], g_fast[2], g_bad;
+
 static void count(int k, uint32_t s, uint32_t f)
 {
     g_calls[k]++;
@@ -30,6 +33,7 @@ typedef struct {
     float scale, init[4];
     float v[];
 } Tab;
+
 typedef struct {
     void *ch;
     Tab *t;
@@ -39,15 +43,18 @@ static Slot *g_map;
 static uint32_t g_cap, g_used;
 static HANDLE g_heap;
 static uint32_t g_tables, g_table_bytes;
+
 static uint32_t hash(void *p)
 {
     return (uint32_t)(((uintptr_t)p >> 3) * 2654435761u);
 }
+
 static int same_channel(const Tab *t, const uint8_t *ch, uint32_t vl)
 {
     return t->data == *(const uintptr_t *)(ch + CH_DATA) && t->n == *(const uint32_t *)(ch + CH_FRAMES) &&
            t->vl == vl && memcmp(&t->scale, ch + CH_SCALE, 4) == 0 && memcmp(t->init, ch + CH_INIT, 4 * vl) == 0;
 }
+
 static Tab *build(uint8_t *ch, uint32_t vl, Dec_t dec)
 {
     uint32_t n = *(uint32_t *)(ch + CH_FRAMES);
@@ -73,6 +80,7 @@ static Tab *build(uint8_t *ch, uint32_t vl, Dec_t dec)
     g_table_bytes += (uint32_t)bytes;
     return t;
 }
+
 static void grow(void)
 {
     uint32_t cap = g_cap ? g_cap * 2 : 8192;
@@ -91,7 +99,9 @@ static void grow(void)
     g_map = m;
     g_cap = cap;
 }
+
 void anim_dm_clear(void);
+
 static Tab *table(void *ch, uint32_t vl, Dec_t dec)
 {
     if (g_used * 10 >= g_cap * 7)
@@ -119,6 +129,7 @@ static Tab *table(void *ch, uint32_t vl, Dec_t dec)
     s->t = build((uint8_t *)ch, vl, dec);
     return s->t;
 }
+
 void anim_reset(void)
 {
     if (!g_heap)
@@ -143,6 +154,7 @@ static int lookup(void *ch, uint32_t vl, Dec_t dec, const float *src, uint32_t s
     memcpy(o1, t->v + (f + 1) * vl, 4 * vl);
     return 1;
 }
+
 static void decode(int k, uint32_t vl, Dec_t dec, void *ch, float *src, uint32_t s, uint32_t f, float *o0,
                    float *o1)
 {
@@ -164,25 +176,26 @@ static void decode(int k, uint32_t vl, Dec_t dec, void *ch, float *src, uint32_t
     }
     dec(ch, src, s, f, o0, o1);
 }
+
 #define DM 16384
 typedef struct {
     void *ch;
     Tab *t;
 } Dm;
 static Dm g_dm[DM] __attribute__((aligned(8)));
+
 static inline uint32_t tid_now(void)
 {
     uint32_t t;
     __asm__("movl %%fs:0x24, %0" : "=r"(t));
     return t;
 }
+
 static inline Tab *table_fast(uint8_t *ch, uint32_t vl, Dec_t dec)
 {
     uint32_t i = ((uintptr_t)ch >> 4) & (DM - 1);
     Tab *t = g_dm[i].t;
-    if (g_dm[i].ch == ch && t && t->data == *(uintptr_t *)(ch + CH_DATA) &&
-        t->n == *(uint32_t *)(ch + CH_FRAMES) && *(uint32_t *)&t->scale == *(uint32_t *)(ch + CH_SCALE) &&
-        *(uint32_t *)t->init == *(uint32_t *)(ch + CH_INIT))
+    if (g_dm[i].ch == ch && t && same_channel(t, ch, vl))
         return t;
     t = table(ch, vl, dec);
     _mm_storel_epi64((__m128i *)&g_dm[i], _mm_set_epi32(0, 0, (int)(uintptr_t)t, (int)(uintptr_t)ch));
@@ -193,16 +206,17 @@ static inline Tab *table_peek(uint8_t *ch)
 {
     __m128i e = _mm_loadl_epi64((const __m128i *)&g_dm[((uintptr_t)ch >> 4) & (DM - 1)]);
     Tab *t = (Tab *)(uintptr_t)(uint32_t)_mm_cvtsi128_si32(_mm_srli_epi64(e, 32));
-    if ((uint8_t *)(uintptr_t)(uint32_t)_mm_cvtsi128_si32(e) == ch && t && t->data == *(uintptr_t *)(ch + CH_DATA) &&
-        t->n == *(uint32_t *)(ch + CH_FRAMES) && *(uint32_t *)&t->scale == *(uint32_t *)(ch + CH_SCALE) &&
-        *(uint32_t *)t->init == *(uint32_t *)(ch + CH_INIT))
+    if ((uint8_t *)(uintptr_t)(uint32_t)_mm_cvtsi128_si32(e) == ch && t && (t->vl == 1 || t->vl == 4) &&
+        same_channel(t, ch, t->vl))
         return t;
     return NULL;
 }
+
 void anim_dm_clear(void)
 {
     memset(g_dm, 0, sizeof g_dm);
 }
+
 static void THISCALL h_scalar(void *ch, float *src, uint32_t s, uint32_t f, float *o0, float *o1)
 {
     if (g_cfg.anim_table == 1 && !g_cfg.anim_stats) {
@@ -221,6 +235,7 @@ static void THISCALL h_scalar(void *ch, float *src, uint32_t s, uint32_t f, floa
     }
     decode(0, 1, o_scalar, ch, src, s, f, o0, o1);
 }
+
 static void THISCALL h_quat(void *ch, float *src, uint32_t s, uint32_t f, float *o0, float *o1)
 {
     if (g_cfg.anim_table == 1 && !g_cfg.anim_stats) {
@@ -241,6 +256,7 @@ static void THISCALL h_quat(void *ch, float *src, uint32_t s, uint32_t f, float 
     }
     decode(1, 4, o_quat, ch, src, s, f, o0, o1);
 }
+
 int anim_install(void)
 {
     g_heap = HeapCreate(HEAP_NO_SERIALIZE, 1 << 20, 0);
@@ -249,23 +265,28 @@ int anim_install(void)
     return hook_create(VA_DEC_SCALAR, (void *)h_scalar, (void **)&o_scalar) &&
            hook_create(VA_DEC_QUAT, (void *)h_quat, (void **)&o_quat);
 }
+
 #include "animmath.h"
+
 #define VT_GET_SCALAR 0x00becd4cu
 #define VT_GET_QUAT   0x00becd54u
 #define VA_GET_SCALAR 0x005b20aau
 #define VA_GET_QUAT   0x005b226eu
 #define VA_NLERP      0x00b2b720u
+
 typedef void(THISCALL *Get_t)(void *ch, float frame, float *out, uint8_t **cursor);
 typedef void(__cdecl *Nlerp_t)(float *out, const float *q0, const float *q1, float a);
 #define GAME_GET_SCALAR ((Get_t)VA_GET_SCALAR)
 #define GAME_GET_QUAT   ((Get_t)VA_GET_QUAT)
 #define GAME_NLERP      ((Nlerp_t)VA_NLERP)
 static volatile uint32_t g_fa_fast[2], g_fa_slow[2], g_fa_nslow, g_fa_bad;
+
 static inline int eq16(const void *a, const void *b)
 {
     return _mm_movemask_epi8(_mm_cmpeq_epi32(_mm_loadu_si128((const __m128i *)a),
                                              _mm_loadu_si128((const __m128i *)b))) == 0xffff;
 }
+
 static inline const float *fa_values(uint8_t *ch, uint32_t vl, Dec_t dec, uint32_t s, const float *src, uint32_t f,
                                      int main)
 {
@@ -279,16 +300,19 @@ static inline const float *fa_values(uint8_t *ch, uint32_t vl, Dec_t dec, uint32
         return NULL;
     return t->v + f * vl;
 }
+
 static inline __m128 fa_split(float frame, int *fi)
 {
     __m128 fr = _mm_set_ss(frame);
     *fi = _mm_cvttss_si32(fr);
     return _mm_sub_ss(fr, _mm_cvtsi32_ss(_mm_setzero_ps(), *fi));
 }
+
 static inline int fa_overlap(const void *out, uint32_t n, const uint8_t *rec, uint32_t m)
 {
     return (const uint8_t *)out < rec + m && rec < (const uint8_t *)out + n;
 }
+
 static void THISCALL fa_scalar(uint8_t *ch, float frame, float *out, uint8_t **cursor)
 {
     int fi, main = tid_now() == g_main_tid;
@@ -319,6 +343,7 @@ static void THISCALL fa_scalar(uint8_t *ch, float frame, float *out, uint8_t **c
     g_fa_slow[0] += main;
     GAME_GET_SCALAR(ch, frame, out, cursor);
 }
+
 static void THISCALL fa_quat(uint8_t *ch, float frame, float *out, uint8_t **cursor)
 {
     int fi, main = tid_now() == g_main_tid;
@@ -347,6 +372,7 @@ static void THISCALL fa_quat(uint8_t *ch, float frame, float *out, uint8_t **cur
     g_fa_slow[1] += main;
     GAME_GET_QUAT(ch, frame, out, cursor);
 }
+
 static void fa_mismatch(int k, uint8_t *ch, float frame, uint8_t *rec, uint32_t pf, const float *pr, const float *po,
                         const float *out)
 {
@@ -363,6 +389,7 @@ static void fa_mismatch(int k, uint8_t *ch, float frame, uint8_t *rec, uint32_t 
          (unsigned long)G[0], (unsigned long)(k ? G[1] : 0), (unsigned long)(k ? G[2] : 0),
          (unsigned long)(k ? G[3] : 0));
 }
+
 static void fa_verify(int k, uint8_t *ch, float frame, float *out, uint8_t **cursor)
 {
     uint32_t vl = k ? 4 : 1, rs = 4 + 8 * vl;
@@ -398,14 +425,17 @@ static void fa_verify(int k, uint8_t *ch, float frame, float *out, uint8_t **cur
     if (bad)
         fa_mismatch(k, ch, frame, rec, (uint32_t)fi, pr, po, out);
 }
+
 static void THISCALL fa_scalar_v(uint8_t *ch, float frame, float *out, uint8_t **cursor)
 {
     fa_verify(0, ch, frame, out, cursor);
 }
+
 static void THISCALL fa_quat_v(uint8_t *ch, float frame, float *out, uint8_t **cursor)
 {
     fa_verify(1, ch, frame, out, cursor);
 }
+
 static int fa_slot(uintptr_t slot, uintptr_t want, void *fn)
 {
     DWORD old;
@@ -415,6 +445,7 @@ static int fa_slot(uintptr_t slot, uintptr_t want, void *fn)
     VirtualProtect((void *)slot, 4, old, &old);
     return 1;
 }
+
 int fastanim_install(int mode)
 {
     static const uint8_t gs[] = {0x55, 0x8b, 0xec, 0x51, 0x51, 0xf3, 0x0f, 0x10, 0x45, 0x08};
@@ -435,6 +466,7 @@ int fastanim_install(int mode)
     tlog("fast anim: channel getters replaced%s", mode == 2 ? " (verify)" : "");
     return 1;
 }
+
 void fastanim_report(int frames)
 {
     static uint32_t lf[2], ls[2], ln, lb;
@@ -451,6 +483,7 @@ void fastanim_report(int frames)
              (double)f0 / frames, (double)s0 / frames, (double)f1 / frames, (double)s1 / frames, (double)n / frames,
              b ? " - MISMATCH" : "");
 }
+
 void anim_report(int frames)
 {
     static uint32_t lc[2], lr[2], ls[2], lf[2], lq[2], lb;

@@ -8,18 +8,22 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include "../turbo/version.h"
+
 #include "res.h"
+
 #define DXVK_VERSION L"2.7.1"
 #define GAME_STAMP 0x460DA09Eu
 #define TURBO_VERNUM ((TURBO_VER_MAJOR << 16) | (TURBO_VER_MINOR << 8) | TURBO_VER_PATCH)
 #define VERNUM_ENABLED_KEY 0x010000
 #define VERNUM_HOME 0x010700
 #define VK_13 ((1u << 22) | (3u << 12))
+
 #define X_ENUM(id, ru, en) id,
 #include "texts.h"
 typedef enum { TEXTS(X_ENUM) T_COUNT } TextId;
 extern int g_lang;
 const WCHAR *T(int id);
+
 typedef struct {
     char *p;
     int n, cap;
@@ -46,6 +50,7 @@ int file_equals(const WCHAR *path, const void *data, DWORD size);
 const BYTE *res_get(int id, DWORD *size);
 int kit_files_present(void);
 void err_text(DWORD e, WCHAR *out, int cap);
+
 typedef struct {
     WCHAR name[128];
     DWORD vendor, device, type, api;
@@ -66,6 +71,7 @@ int find_game_dir(WCHAR *out);
 int dir_normalize(const WCHAR *in, WCHAR *out);
 DWORD pe_stamp(const WCHAR *path);
 int dll_info(const WCHAR *path, WCHAR *ver, DWORD *vernum, int *same, WCHAR *date);
+int plugin_info(const WCHAR *dir, WCHAR *ver, DWORD *vernum, int *same, WCHAR *date);
 int game_running(const WCHAR *dir);
 int dir_writable(const WCHAR *dir);
 int is_elevated(void);
@@ -80,6 +86,7 @@ int gpupref_get(const WCHAR *dir);
 DWORD gpupref_set(const WCHAR *dir, int pref);
 void cfg_get(const WCHAR *name, WCHAR *out, int cap);
 void cfg_set(const WCHAR *name, const WCHAR *val);
+
 int home_dir(WCHAR *out);
 DWORD home_make(void);
 int bfme_launcher_present(void);
@@ -88,6 +95,7 @@ int guard_running(void);
 int guard_registered(void);
 DWORD guard_enable(const WCHAR *dir, int on);
 void guard_stop(void);
+
 #define FPS_MAX 4096
 typedef struct {
     int have;
@@ -110,6 +118,7 @@ typedef struct {
     int f50_n;
 } FpsLog;
 void fpslog_read(const WCHAR *dir, FpsLog *fl);
+
 #define ERR_RUNNING 0x20000001u
 #define ERR_NOGAME 0x20000002u
 #define ERR_NOTINST 0x20000003u

@@ -1,6 +1,7 @@
 #include "turbo.h"
 #include <stdio.h>
 #include <string.h>
+
 #define VA_ENGINE       0x00de4324u
 #define VA_THE_LOGIC    0x00de412cu
 #define VA_SCHED        0x00632601u
@@ -22,6 +23,7 @@
 #define ENG_COUNTER 0x34
 #define ENG_INTERP  0x3c
 #define ENG_DISPATCH (0x98 / 4)
+
 int g_fps;
 uint8_t g_fps_seen;
 int g_fps_sync_ms = 33;
@@ -30,6 +32,7 @@ int g_fps_window = 6;
 float g_fps_scroll = 1.0f;
 float g_fps_scroll_tmp[2];
 void *g_fps_scroll_orig = (void *)VA_SCROLL_FN;
+
 static int g_live;
 static int g_max_steps = 2;
 static double g_slip = 1.10;
@@ -46,8 +49,10 @@ static int g_req_ms = 33;
 static double g_sync_acc, g_lim_acc;
 static unsigned long g_calls, g_calls_seen;
 static volatile LONG n_ticks, n_self, n_idle, n_held, n_resync, n_frames, n_sync_ms;
+
 static inline double ms_now(void) { return (double)qpc() * g_qpc_ms; }
 static inline int limiter_on(void) { return *(volatile uint8_t *)VA_LIMITER_ON != 0; }
+
 static int nominal_ms(void)
 {
     int ms = (g_req_ms * 30 + g_fps / 2) / g_fps;
@@ -56,12 +61,16 @@ static int nominal_ms(void)
 
 static void run_step(uint8_t *eng, int n)
 {
+    uint8_t *logic = *(uint8_t **)VA_THE_LOGIC;
+    if (!logic)
+        return;
     *(int *)(eng + ENG_COUNTER) = n;
-    uint32_t frame = *(uint32_t *)(*(uint8_t **)VA_THE_LOGIC + 0x40);
+    uint32_t frame = *(uint32_t *)(logic + 0x40);
     ((void(__cdecl *)(uint32_t))VA_PRE_FN)(frame * 10 + (uint32_t)n - 1);
     ((void(THISCALL *)(uint8_t *))VA_INTERP_FN)(eng);
     ((void(THISCALL *)(uint8_t *, int))(*(void ***)eng)[ENG_DISPATCH])(eng, n);
 }
+
 int __cdecl fps_sched(uint8_t *eng)
 {
     int c = *(int *)(eng + ENG_COUNTER);
@@ -137,6 +146,7 @@ int __cdecl fps_sched(uint8_t *eng)
     }
     return 1;
 }
+
 int fps_limit(int limit)
 {
     if (limit < 2)
@@ -148,6 +158,7 @@ int fps_limit(int limit)
     g_lim_acc -= ms;
     return ms < 1 ? 1 : ms;
 }
+
 typedef struct {
     double t;
     float dt, s;
@@ -158,6 +169,7 @@ typedef struct {
 static FpsRec *g_rec;
 static volatile LONG g_rec_w;
 static LONG g_rec_r;
+
 static void rec(double now, double dt, int c, double s, int flags)
 {
     if (!g_rec)
@@ -172,6 +184,7 @@ static void rec(double now, double dt, int c, double s, int flags)
     r->sync = (uint16_t)g_fps_sync_ms;
     InterlockedExchange(&g_rec_w, w + 1);
 }
+
 void fps_frame(void)
 {
     double now = ms_now();
@@ -219,7 +232,7 @@ void fps_frame(void)
         g_base_ok = 0;
     else {
         if (g_pend && c == 2) {
-            g_base = g_prev_draw_t;
+            g_base = g_prev_draw_t > 0.0 ? g_prev_draw_t : now - g_stock_ms;
             g_base_ok = 1;
             n_ticks++;
             flags |= 4;
@@ -233,6 +246,7 @@ void fps_frame(void)
     }
     rec(now, raw, c, s, flags);
 }
+
 static void rec_flush(void)
 {
     static HANDLE file = INVALID_HANDLE_VALUE;
@@ -270,9 +284,11 @@ static void rec_flush(void)
     if (len)
         WriteFile(file, buf, len, &wr, NULL);
 }
+
 #define VA_PFX_UPDATE 0x005f5123u
 static void(THISCALL *orig_pfx)(void *self);
 static double g_pfx_acc;
+
 static void THISCALL hk_pfx(void *self)
 {
     if (g_cfg.fps_particles && limiter_on()) {
@@ -290,11 +306,13 @@ static void THISCALL hk_pfx(void *self)
     n_pfx++;
     orig_pfx(self);
 }
+
 void __cdecl fps_set_ms(int req)
 {
     g_req_ms = req < 1 ? 1 : req;
     *(int *)VA_FRAME_MS = limiter_on() ? nominal_ms() : g_req_ms;
 }
+
 int __cdecl fps_store_due(void)
 {
     static DWORD last;
@@ -304,6 +322,7 @@ int __cdecl fps_store_due(void)
     last = now;
     return 1;
 }
+
 __asm__(".intel_syntax noprefix\n"
         ".globl _fps_sched_stub\n"
         "_fps_sched_stub:\n"
@@ -354,7 +373,6 @@ __asm__(".intel_syntax noprefix\n"
         "  movss dword ptr [_g_fps_scroll_tmp+4], xmm0\n"
         "  mov dword ptr [esp+4], offset _g_fps_scroll_tmp\n"
         "  jmp dword ptr [_g_fps_scroll_orig]\n"
-        ".globl _fps_store_stub\n"
         ".globl _fps_fpt_xmm0\n"
         "_fps_fpt_xmm0:\n"
         "  cvtsi2ss xmm0, dword ptr [_g_fps_window]\n"
@@ -387,10 +405,12 @@ void fps_store_stub(void);
 void fps_fpt_xmm0(void);
 void fps_fpt_xmm1(void);
 void fps_fpt_xmm2(void);
+
 static int same(uintptr_t va, const uint8_t *expect, int n)
 {
     return memcmp((const void *)va, expect, n) == 0;
 }
+
 static int put(uintptr_t va, const uint8_t *bytes, int n)
 {
     DWORD old;
@@ -401,6 +421,7 @@ static int put(uintptr_t va, const uint8_t *bytes, int n)
     FlushInstructionCache(GetCurrentProcess(), (void *)va, n);
     return 1;
 }
+
 static int put_branch(uintptr_t va, uint8_t op, void *to, int n)
 {
     uint8_t b[8] = {op, 0, 0, 0, 0, 0x90, 0x90, 0x90};
@@ -408,10 +429,12 @@ static int put_branch(uintptr_t va, uint8_t op, void *to, int n)
     memcpy(b + 1, &rel, 4);
     return put(va, b, n);
 }
+
 static int put_ptr(uintptr_t va, const void *p)
 {
     return put(va, (const uint8_t *)&p, 4);
 }
+
 int fps_install(void)
 {
     static const uint8_t sched[6] = {0x8b, 0x4e, 0x34, 0x83, 0xf9, 0x06};
@@ -439,6 +462,7 @@ int fps_install(void)
         tlog("fps: Fps=%d is outside 30..240 - off", fps);
         return 0;
     }
+
     if (!same(VA_SCHED, sched, 6) || !same(0x006326f6u, exit6, 6) || !same(VA_NEWTICK, newtick, 11) ||
         !same(VA_SETMS, setms, 14) || !same(VA_SYNC_ADD, sync_add, 6) || !same(VA_SYNC_MOV, sync_mov, 5)) {
         tlog("fps: unexpected code - off");
@@ -453,6 +477,7 @@ int fps_install(void)
         tlog("fps: patch failed - the game may be unstable");
         return 0;
     }
+
     int n = 0;
     if (*(uint32_t *)VA_SCROLL_SLOT == VA_SCROLL_FN && put_ptr(VA_SCROLL_SLOT, (void *)fps_scroll_stub))
         n++;
@@ -462,6 +487,7 @@ int fps_install(void)
         n++;
     else
         tlog("fps: vehicle spring not rescaled (unexpected code)");
+
     static const struct {
         uintptr_t va;
         uint8_t reg;
@@ -513,6 +539,7 @@ int fps_install(void)
          (int)((g_slip - 1.0) * 100 + 0.5), g_cfg.fps_interp ? "by the clock" : "the game's");
     return 1;
 }
+
 void fps_report(double secs)
 {
     LONG ticks = InterlockedExchange(&n_ticks, 0), self = InterlockedExchange(&n_self, 0);

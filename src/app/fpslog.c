@@ -1,4 +1,5 @@
 #include "app.h"
+
 static int line_has(const char *s, int n, const char *what)
 {
     return a_find(s, n, what) != NULL;
@@ -26,7 +27,9 @@ static int renderer_of(const char *path, int n, const WCHAR *dir, int is_dir)
     k = GetSystemDirectoryW(sys, MAX_PATH);
     return k && k < MAX_PATH && !lstrcmpiW(w, sys) ? 1 : 2;
 }
+
 static float *s_f50;
+
 static int count_lines(const char *t, DWORD n)
 {
     int c = 0;
@@ -34,6 +37,7 @@ static int count_lines(const char *t, DWORD n)
         c += t[i] == '\n';
     return c;
 }
+
 static const char *field(const char *s, const char *e, int k)
 {
     for (; k > 0 && s < e; s++)
@@ -41,6 +45,7 @@ static const char *field(const char *s, const char *e, int k)
             k--;
     return k == 0 && s < e ? s : NULL;
 }
+
 static void sift(float *v, int root, int n)
 {
     for (;;) {
@@ -57,6 +62,7 @@ static void sift(float *v, int root, int n)
         root = c;
     }
 }
+
 static void sort_f(float *v, int n)
 {
     for (int i = n / 2 - 1; i >= 0; i--)
@@ -68,10 +74,12 @@ static void sort_f(float *v, int n)
         sift(v, 0, i);
     }
 }
+
 typedef struct {
     double a, b, best_len, best_a, best_b, long_a, long_b;
     int seg, has_long;
 } Segs;
+
 static void seg_close(Segs *g)
 {
     if (!g->seg)
@@ -82,6 +90,7 @@ static void seg_close(Segs *g)
     if (len >= 60000.0)
         g->has_long = 1, g->long_a = g->a, g->long_b = g->b;
 }
+
 static int match_window(const WCHAR *dir, double *a, double *b)
 {
     WCHAR p[MAX_PATH];
@@ -125,6 +134,7 @@ static int match_window(const WCHAR *dir, double *a, double *b)
         *a += 5000.0, *b -= 5000.0;
     return 1;
 }
+
 static void fps50_read(const WCHAR *dir, FpsLog *fl)
 {
     WCHAR p[MAX_PATH];
@@ -209,6 +219,7 @@ static void fps50_read(const WCHAR *dir, FpsLog *fl)
     mem_free(sorted);
     mem_free(st);
 }
+
 void fpslog_read(const WCHAR *dir, FpsLog *fl)
 {
     static int frame[FPS_MAX];
@@ -234,7 +245,8 @@ void fpslog_read(const WCHAR *dir, FpsLog *fl)
             e++;
         int n = (int)(e - t);
         const char *s;
-        if ((s = a_find(t, n, "RotWK Turbo ")) != NULL && line_has(t, n, "loaded from")) {
+        if ((s = a_find(t, n, "RotWK Turbo ")) != NULL &&
+            (line_has(t, n, "loaded from") || line_has(t, n, "loaded ("))) {
             s += 12;
             int k = 0;
             while (s < e && k < 23 && ((*s >= '0' && *s <= '9') || *s == '.'))
@@ -277,6 +289,7 @@ void fpslog_read(const WCHAR *dir, FpsLog *fl)
     mem_free(d);
     if (fl->enabled < 0 && fl->n)
         fl->enabled = fixes;
+
     static int game[FPS_MAX];
     int games = 0;
     for (int i = 0; i < fl->n; i++) {

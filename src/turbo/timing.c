@@ -1,8 +1,10 @@
 #include "turbo.h"
 #include <psapi.h>
 #include <stdio.h>
+
 #define VA_ENGINE_FRAME  0x0044b788u
 #define VA_LOGIC_UPDATE  0x0062e4e8u
+
 #define VA_W32_UPDATE    0x0044181fu
 #define VA_ENGINE_UPDATE 0x006325a0u
 #define VA_ENGINE_SUBSYS 0x00632409u
@@ -14,6 +16,7 @@
 #define VA_GLOBALDATA    0x00de4364u
 #define OFS_FIXED_SEED   0x1228
 #define OFS_CLIENT_FLAG  0x11bc
+
 volatile LONG g_phase;
 volatile uint32_t g_game_frame;
 volatile DWORD g_main_tid;
@@ -21,6 +24,7 @@ HANDLE g_main_thread;
 volatile uintptr_t g_main_stack_base;
 volatile LONG g_draws;
 volatile LONG64 g_present_ticks;
+
 typedef struct {
     double t_ms;
     float ms;
@@ -28,6 +32,7 @@ typedef struct {
     uint32_t draws;
     uint32_t tid;
 } Rec;
+
 #define RING 8192
 typedef struct {
     Rec r[RING];
@@ -35,7 +40,9 @@ typedef struct {
     LONG rd;
 } Ring;
 static Ring g_frames, g_logic, g_crc;
+
 static uint64_t g_t0;
+
 static void(THISCALL *orig_frame)(void *self);
 static void(THISCALL *orig_logic)(void *self, int arg);
 
@@ -50,6 +57,7 @@ static void push(Ring *ring, uint64_t a, uint64_t b, float present_ms, uint32_t 
     r->tid = GetCurrentThreadId();
     InterlockedExchange(&ring->w, w + 1);
 }
+
 enum { LS_GAP, LS_PUMP, LS_PRE, LS_SUB, LS_DISP, LS_POST, LS_CLI, LS_DRAW, LS_LOGIC, LS_N };
 #define LS_HEAD "gap,pump,eng_pre,subsys,dispatch,eng_post,client,draw,logic"
 static int g_ls = LS_GAP;
@@ -62,15 +70,19 @@ static int g_pend_ok;
 #define ZROW 12
 static float (*g_zx)[ZROW];
 static int g_nz;
+
 #define OFS_ENG_PHASES 0x34
 static void *g_engine;
 static unsigned long g_cli_ticks, g_cli_calls;
+
 static void(THISCALL *orig_w32)(void *self);
 static void(THISCALL *orig_eng)(void *self);
 static void(THISCALL *orig_sub)(void *self);
 static void(THISCALL *orig_disp)(void *self, int phase);
 static void(THISCALL *orig_cli)(void *self);
+
 static inline int ls_on(void) { return g_cfg.loop_marks && g_main_tid && cur_tid() == g_main_tid; }
+
 static int ls_switch(int s)
 {
     uint64_t t = qpc();
@@ -81,10 +93,12 @@ static int ls_switch(int s)
     g_ls = s;
     return prev;
 }
+
 static void ls_back(int prev)
 {
     ls_switch(prev == LS_PRE && g_ls_logic ? LS_POST : prev);
 }
+
 static void ls_row(void)
 {
     if (g_pend_ok) {
@@ -101,6 +115,7 @@ static void ls_row(void)
     }
     memset(g_ls_acc, 0, sizeof g_ls_acc);
 }
+
 static void THISCALL hk_w32(void *self)
 {
     if (g_cfg.limiter_pace)
@@ -113,6 +128,7 @@ static void THISCALL hk_w32(void *self)
     orig_w32(self);
     ls_back(prev);
 }
+
 static void THISCALL hk_eng(void *self)
 {
     if (!ls_on()) {
@@ -126,6 +142,7 @@ static void THISCALL hk_eng(void *self)
     g_ls_logic = 0;
     ls_back(prev);
 }
+
 static void THISCALL hk_sub(void *self)
 {
     if (!ls_on()) {
@@ -136,6 +153,7 @@ static void THISCALL hk_sub(void *self)
     orig_sub(self);
     ls_back(prev);
 }
+
 static void THISCALL hk_disp(void *self, int phase)
 {
     if (!ls_on()) {
@@ -146,6 +164,7 @@ static void THISCALL hk_disp(void *self, int phase)
     orig_disp(self, phase);
     ls_back(prev);
 }
+
 static void THISCALL hk_cli(void *self)
 {
     if (!ls_on()) {
@@ -153,6 +172,7 @@ static void THISCALL hk_cli(void *self)
         return;
     }
     int prev = ls_switch(LS_CLI);
+
     int tick = g_engine && *(int *)((uint8_t *)g_engine + OFS_ENG_PHASES) == 2;
     g_cli_ticks += tick;
     g_cli_calls++;
@@ -161,6 +181,7 @@ static void THISCALL hk_cli(void *self)
     InterlockedExchange(&g_phase, ph);
     ls_back(prev);
 }
+
 static void first_call_setup(void)
 {
     g_main_tid = GetCurrentThreadId();
@@ -172,12 +193,18 @@ static void first_call_setup(void)
     tlog("main thread %lu, stack base %08lx", (unsigned long)g_main_tid, (unsigned long)g_main_stack_base);
     d3d_device_ready();
     fixes_device_ready();
+
+    HMODULE self_pin = NULL;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       (LPCSTR)(uintptr_t)first_call_setup, &self_pin);
+
     uint8_t *gd = *(uint8_t **)VA_GLOBALDATA;
     if (g_cfg.fixed_seed >= 0 && gd) {
         *(int *)(gd + OFS_FIXED_SEED) = g_cfg.fixed_seed;
         tlog("fixed random seed %d", g_cfg.fixed_seed);
     }
 }
+
 static void log_crc(void *self)
 {
     typedef uint32_t(THISCALL * GetCRC_t)(void *, void *);
@@ -207,12 +234,14 @@ static void log_crc(void *self)
     r->tid = crc;
     InterlockedExchange(&g_crc.w, w + 1);
 }
+
 static void bench_inputs(void)
 {
     uint8_t *gd = *(uint8_t **)VA_GLOBALDATA;
     if (gd)
         gd[OFS_CLIENT_FLAG] = 0;
 }
+
 static void THISCALL hk_logic(void *self, int arg)
 {
     if (!g_main_tid)
@@ -271,6 +300,7 @@ static void THISCALL hk_logic(void *self, int arg)
     if (ls)
         ls_back(ls_prev);
 }
+
 void timing_idle_update(void)
 {
     void *gl = *(void **)0x00de412cu;
@@ -284,6 +314,7 @@ void timing_idle_update(void)
     if (done)
         push(&g_logic, r0, qpc(), (float)*(uint32_t *)((uint8_t *)gl + OFS_LOGIC_FRAME), 5);
 }
+
 static void THISCALL hk_frame(void *self)
 {
     if (!g_main_tid)
@@ -338,13 +369,16 @@ static void THISCALL hk_frame(void *self)
         collision_stats();
     }
 }
+
 static HANDLE g_flush_thread;
 static volatile LONG g_stop;
+
 typedef struct {
     double start, sum, max, pres;
     unsigned n;
     uint64_t draws;
 } Win;
+
 static HANDLE open_csv(const char *name, const char *head)
 {
     char path[MAX_PATH];
@@ -395,6 +429,7 @@ static void drain(Ring *ring, HANDLE csv, Win *win, char *buf, int cap, float (*
         WriteFile(csv, buf, len, &wr, NULL);
     }
 }
+
 static int flag_file(const char *name)
 {
     char path[MAX_PATH];
@@ -402,6 +437,7 @@ static int flag_file(const char *name)
     lstrcatA(path, name);
     return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
 }
+
 static void poll_flags(void)
 {
     if (g_cfg.null_draw_mode == 2)
@@ -411,6 +447,7 @@ static void poll_flags(void)
     if (flag_file("turbo_shot.flag"))
         shot_flag_request();
 }
+
 static void mem_report(void)
 {
     PROCESS_MEMORY_COUNTERS_EX pm;
@@ -441,6 +478,7 @@ static void mem_report(void)
          (double)(top + 1 - (uintptr_t)si.lpMinimumApplicationAddress - free_b) / mb,
          (double)(top + 1 - (uintptr_t)si.lpMinimumApplicationAddress) / mb, big / mb, least / mb);
 }
+
 static DWORD WINAPI flusher(LPVOID unused)
 {
     (void)unused;
@@ -476,6 +514,7 @@ static DWORD WINAPI flusher(LPVOID unused)
             double secs = (now - last) / 1000.0;
             last = now;
             LONG locks = InterlockedExchange(&g_dxlock_acquires, 0);
+
             static uint64_t cpu_last;
             uint64_t cpu = 0;
             FILETIME c0, e0, k0, u0;
@@ -484,6 +523,7 @@ static DWORD WINAPI flusher(LPVOID unused)
                       ((uint64_t)u0.dwHighDateTime << 32 | u0.dwLowDateTime);
             double main_pct = cpu_last && cpu >= cpu_last ? (double)(cpu - cpu_last) / (secs * 1e5) : 0.0;
             cpu_last = cpu;
+
             static int d3d9_logged;
             HMODULE d3d9 = d3d9_logged ? NULL : GetModuleHandleA("d3d9.dll");
             char d3d9_path[MAX_PATH];
@@ -491,6 +531,7 @@ static DWORD WINAPI flusher(LPVOID unused)
                 d3d9_logged = 1;
                 tlog("renderer: %s", d3d9_path);
             }
+
             if (wf.n || wl.n)
                 tlog("5s: %.1f fps (frame avg %.1f max %.1f ms, present %.1f ms, %.0f draws, %.0f dxlocks) | "
                      "logic %.1f/s avg %.2f max %.2f ms | main thread %.0f%% cpu | game frame %lu",
@@ -537,6 +578,8 @@ static DWORD WINAPI flusher(LPVOID unused)
                 fastsort_report();
             if (g_cfg.fast_aabb && wf.n)
                 fastaabb_report();
+            if (g_cfg.fast_lighteq && wf.n)
+                fastlighteq_report();
             if (g_cfg.fast_list && wf.n)
                 fastlist_report();
             if (g_cfg.fast_crt == 2 && (wf.n || wl.n))
@@ -581,11 +624,13 @@ static DWORD WINAPI flusher(LPVOID unused)
         CloseHandle(zcsv);
     return 0;
 }
+
 int timing_install(void)
 {
     if (!hook_create(VA_ENGINE_FRAME, (void *)hk_frame, (void **)&orig_frame) ||
         !hook_create(VA_LOGIC_UPDATE, (void *)hk_logic, (void **)&orig_logic))
         return 0;
+
     if ((g_cfg.loop_marks || g_cfg.limiter_pace) && !hook_create(VA_W32_UPDATE, (void *)hk_w32, (void **)&orig_w32)) {
         tlog("engine loop hook failed - LoopMarks and LimiterPace's evening off");
         g_cfg.loop_marks = 0;
@@ -607,6 +652,7 @@ int timing_install(void)
     g_flush_thread = CreateThread(NULL, 0, flusher, NULL, 0, NULL);
     return 1;
 }
+
 void timing_shutdown(void)
 {
     g_stop = 1;

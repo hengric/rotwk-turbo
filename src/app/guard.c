@@ -1,11 +1,13 @@
 #include "app.h"
 #include <shlobj.h>
 #include <tlhelp32.h>
+
 static const WCHAR RUN_KEY[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const WCHAR RUN_NAME[] = L"RotWK Turbo guard";
 static const WCHAR GUARD_MUTEX[] = L"Local\\RotWKTurboGuard";
 static const WCHAR GUARD_QUIT[] = L"Local\\RotWKTurboGuardQuit";
 static const WCHAR ARENA_EXE[] = L"BfmeFoundationProject_OnlineArena.exe";
+
 int home_dir(WCHAR *out)
 {
     WCHAR b[MAX_PATH];
@@ -15,6 +17,7 @@ int home_dir(WCHAR *out)
             out[--n] = 0;
         return 1;
     }
+
     n = GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH - 40);
     if ((!n || n >= MAX_PATH - 40) && FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, b))) {
         out[0] = 0;
@@ -23,6 +26,7 @@ int home_dir(WCHAR *out)
     path_join(out, b, L"RotWK Turbo");
     return 1;
 }
+
 DWORD home_make(void)
 {
     static const WCHAR *const SUB[] = {L"", L"dxvk", L"backup"};
@@ -39,6 +43,7 @@ DWORD home_make(void)
     }
     return 0;
 }
+
 static int appdata_sub(const WCHAR *name, WCHAR *out)
 {
     WCHAR b[MAX_PATH];
@@ -48,6 +53,7 @@ static int appdata_sub(const WCHAR *name, WCHAR *out)
     path_join(out, b, name);
     return 1;
 }
+
 int bfme_launcher_present(void)
 {
     static const WCHAR *const DIRS[] = {L"BFME All In One Launcher", L"BFME Workshop", L"BFME Competetive Arena"};
@@ -57,6 +63,7 @@ int bfme_launcher_present(void)
             return 1;
     return 0;
 }
+
 int guard_running(void)
 {
     HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, GUARD_MUTEX);
@@ -65,6 +72,7 @@ int guard_running(void)
     CloseHandle(m);
     return 1;
 }
+
 int guard_registered(void)
 {
     HKEY k;
@@ -74,6 +82,7 @@ int guard_registered(void)
     RegCloseKey(k);
     return r;
 }
+
 void guard_stop(void)
 {
     HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, GUARD_QUIT);
@@ -84,6 +93,7 @@ void guard_stop(void)
     for (int i = 0; i < 50 && guard_running(); i++)
         Sleep(100);
 }
+
 DWORD guard_enable(const WCHAR *dir, int on)
 {
     WCHAR home[MAX_PATH], exe[MAX_PATH], self[MAX_PATH], cmd[MAX_PATH + 32];
@@ -120,7 +130,9 @@ DWORD guard_enable(const WCHAR *dir, int on)
     CloseHandle(pi.hProcess);
     return 0;
 }
+
 static WCHAR g_home[MAX_PATH];
+
 static void glog(const WCHAR *fmt, ...)
 {
     WCHAR msg[700], line[800], p[MAX_PATH], old[MAX_PATH];
@@ -149,6 +161,7 @@ static void glog(const WCHAR *fmt, ...)
         WriteFile(h, u, (DWORD)m - 1, &wr, NULL);
     CloseHandle(h);
 }
+
 static int process_running(const WCHAR *exe)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -162,6 +175,7 @@ static int process_running(const WCHAR *exe)
     CloseHandle(snap);
     return run;
 }
+
 static int sync_running(void)
 {
     WCHAR cfg[MAX_PATH], pat[MAX_PATH];
@@ -184,6 +198,7 @@ static int sync_running(void)
     FindClose(h);
     return fresh;
 }
+
 static int is_arena_addon(const WCHAR *path)
 {
     DWORD n;
@@ -192,6 +207,7 @@ static int is_arena_addon(const WCHAR *path)
     mem_free(d);
     return r;
 }
+
 static void guard_check(const WCHAR *dir)
 {
     WCHAR gd[MAX_PATH], src[MAX_PATH], dst[MAX_PATH], tmp[MAX_PATH + 16];
@@ -205,11 +221,13 @@ static void guard_check(const WCHAR *dir)
     if (!d)
         return;
     int replace = file_exists(dst);
-    if (replace ? file_equals(dst, d, n) || !is_arena_addon(dst) || process_running(ARENA_EXE) || game_running(dir)
-                : sync_running()) {
+
+    if (process_running(ARENA_EXE) || game_running(dir) ||
+        (replace ? file_equals(dst, d, n) || !is_arena_addon(dst) : sync_running())) {
         mem_free(d);
         return;
     }
+
     lstrcpyW(tmp, dst);
     lstrcatW(tmp, L".turbo-guard");
     HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -234,6 +252,7 @@ static void guard_check(const WCHAR *dir)
         glog(replace ? L"the Arena's dinput8.dll left behind replaced with RotWK Turbo's (%s)"
                      : L"dinput8.dll put back into %s", dir);
 }
+
 int guard_main(const WCHAR *dir_arg)
 {
     WCHAR dir[MAX_PATH], m[MAX_PATH];
@@ -260,6 +279,7 @@ int guard_main(const WCHAR *dir_arg)
         guard_check(dir);
         HANDLE w[2] = {quit, ch};
         DWORD r = WaitForMultipleObjects(ch != INVALID_HANDLE_VALUE ? 2 : 1, w, FALSE, 60000);
+
         for (int i = 0; r == WAIT_OBJECT_0 + 1 && i < 15; i++) {
             if (!FindNextChangeNotification(ch)) {
                 FindCloseChangeNotification(ch);

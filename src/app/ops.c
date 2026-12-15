@@ -1,5 +1,6 @@
 #include "app.h"
 #include <shlobj.h>
+
 const char *const SETTING_KEYS[NSET_INI] = {"DxLockFix",   "FastMutex",  "PairTable", "FastCell",  "FastMath",
                                             "ModuleCache", "RadarBatch", "Split5",    "FastCrt",   "AnimTable",
                                             "ConstDiff",   "D3dThread",  "NoMarkers", "FastSort",  "FastAabb",
@@ -11,9 +12,12 @@ const char *const SETTING_KEYS[NSET_INI] = {"DxLockFix",   "FastMutex",  "PairTa
 #define K_LAST_NEW 17
 #define K_FIXBATCH 21
 #define NFEATURES 22
+
 int g_reported;
+
 static const WCHAR *const KIT_FILES[] = {L"dinput8.dll", L"d3d9.dll", L"dxvk.conf", L"rotwk_turbo.ini",
                                          L"rotwk_turbo_off.ini"};
+
 typedef struct {
     const char *t;
     int n, pos, ls, le;
@@ -30,11 +34,13 @@ static int next_line(Lines *L)
     L->le = e > L->ls && L->t[e - 1] == '\r' ? e - 1 : e;
     return 1;
 }
+
 typedef struct {
     int kind, turbo;
     const char *k, *v;
     int kn, vn;
 } IniLine;
+
 static void parse_line(const char *s, int n, IniLine *il)
 {
     memset(il, 0, sizeof *il);
@@ -73,11 +79,13 @@ static void parse_line(const char *s, int n, IniLine *il)
     il->v = s + vs;
     il->vn = ve - vs;
 }
+
 static int key_is(const IniLine *il, const char *key)
 {
     int n = a_len(key);
     return il->kind == 2 && il->kn == n && a_ieq(il->k, key, n);
 }
+
 static int ini_get(const char *t, int n, const char *key, char *out, int cap)
 {
     Lines L = {t, n, 0, 0, 0};
@@ -96,6 +104,7 @@ static int ini_get(const char *t, int n, const char *key, char *out, int cap)
     }
     return 0;
 }
+
 static void put_kv(Buf *o, const char *key, const char *val)
 {
     buf_str(o, key);
@@ -103,6 +112,7 @@ static void put_kv(Buf *o, const char *key, const char *val)
     buf_str(o, val);
     buf_str(o, "\r\n");
 }
+
 static void ini_set(Buf *o, const char *t, int n, const char *key, const char *val)
 {
     Lines L = {t, n, 0, 0, 0};
@@ -133,6 +143,7 @@ static void ini_set(Buf *o, const char *t, int n, const char *key, const char *v
         put_kv(o, key, val);
     }
 }
+
 static void ini_merge(Buf *out, const char *tpl, int tn, const char *old, int on)
 {
     Buf cur = {0};
@@ -159,6 +170,7 @@ static void ini_merge(Buf *out, const char *tpl, int tn, const char *old, int on
     }
     *out = cur;
 }
+
 static int is_off_profile(const char *t, int n)
 {
     char v[32];
@@ -169,12 +181,14 @@ static int is_off_profile(const char *t, int n)
             return 0;
     return 1;
 }
+
 static char *read_in(const WCHAR *dir, const WCHAR *name, DWORD *n)
 {
     WCHAR p[MAX_PATH];
     path_join(p, dir, name);
     return (char *)file_read(p, n);
 }
+
 static void settings_file(const WCHAR *dir, WCHAR *out)
 {
     WCHAR h[MAX_PATH];
@@ -182,21 +196,28 @@ static void settings_file(const WCHAR *dir, WCHAR *out)
     if (!file_exists(out) && home_dir(h))
         path_join(out, h, L"rotwk_turbo.ini");
 }
+
 static char *read_settings(const WCHAR *dir, DWORD *n)
 {
     WCHAR p[MAX_PATH];
     settings_file(dir, p);
     return (char *)file_read(p, n);
 }
-static void conf_file(const WCHAR *dir, WCHAR *out)
+
+static int is_ours(const WCHAR *path, const WCHAR *name);
+
+static int conf_file(const WCHAR *dir, WCHAR *out)
 {
     WCHAR h[MAX_PATH], p[MAX_PATH];
     path_join(p, dir, L"d3d9.dll");
-    if (file_exists(p) || !home_dir(h))
+    if ((file_exists(p) && is_ours(p, L"d3d9.dll")) || !home_dir(h)) {
         path_join(out, dir, L"dxvk.conf");
-    else
-        path_join(out, h, L"dxvk\\dxvk.conf");
+        return 0;
+    }
+    path_join(out, h, L"dxvk\\dxvk.conf");
+    return 1;
 }
+
 int ini_value(const WCHAR *dir, const char *key, int def)
 {
     DWORD n;
@@ -205,12 +226,14 @@ int ini_value(const WCHAR *dir, const char *key, int def)
     mem_free(t);
     return r;
 }
+
 int ini_present(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH];
     settings_file(dir, p);
     return file_exists(p);
 }
+
 int ini_legacy_off(const WCHAR *dir)
 {
     DWORD n;
@@ -219,35 +242,65 @@ int ini_legacy_off(const WCHAR *dir)
     mem_free(t);
     return r;
 }
-static int conf_line_hud(const char *s, int n, int *commented)
+
+static int dxvk_conf_ours(const char *t, int n)
+{
+    return a_find(t, n, "for RotWK") != NULL || a_find(t, n, "rotwk.turbo") != NULL;
+}
+
+static int conf_hud_val_on(const char *v, int vn)
+{
+    while (vn > 0 && (*v == ' ' || *v == '\t'))
+        v++, vn--;
+    while (vn > 0 && (v[vn - 1] == ' ' || v[vn - 1] == '\t'))
+        vn--;
+    if (vn <= 0)
+        return 0;
+    if ((vn == 1 && v[0] == '0') || (vn == 4 && a_ieq(v, "none", 4)) || (vn == 3 && a_ieq(v, "off", 3)) ||
+        (vn == 5 && a_ieq(v, "false", 5)))
+        return 0;
+    return 1;
+}
+
+static int conf_line_hud(const char *s, int n, int *commented, int *hud_on)
 {
     int i = 0;
     while (i < n && (s[i] == ' ' || s[i] == '\t'))
         i++;
     *commented = i < n && s[i] == '#';
     if (*commented)
-        for (i++; i < n && s[i] == ' '; i++)
+        for (i++; i < n && (s[i] == ' ' || s[i] == '\t'); i++)
             ;
-    return n - i >= 8 && a_ieq(s + i, "dxvk.hud", 8);
+    if (n - i < 8 || !a_ieq(s + i, "dxvk.hud", 8))
+        return 0;
+    int k = i + 8;
+    while (k < n && (s[k] == ' ' || s[k] == '\t'))
+        k++;
+    if (k < n && s[k] != '=')
+        return 0;
+    *hud_on = (!*commented && k < n) ? conf_hud_val_on(s + k + 1, n - (k + 1)) : 0;
+    return 1;
 }
+
 int conf_hud(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH];
     DWORD n;
-    conf_file(dir, p);
+    int in_home = conf_file(dir, p);
     char *t = (char *)file_read(p, &n);
-    if (!t || !a_find(t, (int)n, "for RotWK")) {
+    if (!t || (!in_home && !dxvk_conf_ours(t, (int)n))) {
         mem_free(t);
         return -1;
     }
     Lines L = {t, (int)n, 0, 0, 0};
-    int on = 0, c;
+    int on = 0, c, v;
     while (next_line(&L))
-        if (conf_line_hud(t + L.ls, L.le - L.ls, &c) && !c)
-            on = 1;
+        if (conf_line_hud(t + L.ls, L.le - L.ls, &c, &v) && !c)
+            on = v;
     mem_free(t);
     return on;
 }
+
 static int is_ours(const WCHAR *path, const WCHAR *name)
 {
     DWORD n;
@@ -258,10 +311,12 @@ static int is_ours(const WCHAR *path, const WCHAR *name)
     if (lstrcmpiW(name, L"dinput8.dll") != 0 && lstrcmpiW(name, L"dxvk.conf") != 0)
         return 1;
     BYTE *d = file_read(path, &n);
-    int r = d && a_find((const char *)d, (int)n, lstrcmpiW(name, L"dxvk.conf") == 0 ? "for RotWK" : "RotWK Turbo");
+    int r = d && (lstrcmpiW(name, L"dxvk.conf") == 0 ? dxvk_conf_ours((const char *)d, (int)n)
+                                                     : a_find((const char *)d, (int)n, "RotWK Turbo") != NULL);
     mem_free(d);
     return r;
 }
+
 int d3d9_state(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH], h[MAX_PATH];
@@ -273,6 +328,7 @@ int d3d9_state(const WCHAR *dir)
     path_join(p, h, L"dxvk\\d3d9.dll");
     return file_exists(p);
 }
+
 static void backup_root(const WCHAR *dir, WCHAR *out)
 {
     WCHAR h[MAX_PATH];
@@ -281,6 +337,7 @@ static void backup_root(const WCHAR *dir, WCHAR *out)
     else
         path_join(out, dir, L"_turbo_backup");
 }
+
 static DWORD make_backup_dir(const WCHAR *dir, const WCHAR *prefix, WCHAR *out)
 {
     WCHAR root[MAX_PATH], name[64];
@@ -300,6 +357,7 @@ static DWORD make_backup_dir(const WCHAR *dir, const WCHAR *prefix, WCHAR *out)
     }
     return ERROR_ALREADY_EXISTS;
 }
+
 typedef struct {
     const WCHAR *dir;
     WCHAR bdir[MAX_PATH];
@@ -310,12 +368,14 @@ typedef struct {
     } j[8];
     int nj;
 } Tx;
+
 static void names_add(WCHAR *list, const WCHAR *name)
 {
     if (list[0])
         w_cat(list, 200, L", ");
     w_cat(list, 200, name);
 }
+
 static DWORD tx_backup(Tx *t, const WCHAR *name)
 {
     WCHAR src[MAX_PATH], dst[MAX_PATH];
@@ -333,6 +393,7 @@ static DWORD tx_backup(Tx *t, const WCHAR *name)
     names_add(t->saved, name);
     return 0;
 }
+
 static DWORD tx_put(Tx *t, const WCHAR *name, const void *data, DWORD size)
 {
     WCHAR p[MAX_PATH];
@@ -354,6 +415,7 @@ static DWORD tx_put(Tx *t, const WCHAR *name, const void *data, DWORD size)
         names_add(t->wrote, name);
     return e;
 }
+
 static DWORD tx_del(Tx *t, const WCHAR *name, int res)
 {
     WCHAR p[MAX_PATH];
@@ -370,6 +432,7 @@ static DWORD tx_del(Tx *t, const WCHAR *name, int res)
     SetFileAttributesW(p, FILE_ATTRIBUTE_NORMAL);
     return DeleteFileW(p) ? 0 : GetLastError();
 }
+
 static void tx_rollback(Tx *t, DWORD err)
 {
     WCHAR et[300];
@@ -392,6 +455,7 @@ static void tx_rollback(Tx *t, DWORD err)
     app_log(T(T_LOG_ROLLED));
     g_reported = 1;
 }
+
 static void tx_report(Tx *t)
 {
     if (t->bdir[0])
@@ -403,6 +467,7 @@ static void tx_report(Tx *t)
     if (!t->nj)
         app_log(T(T_LOG_SAME));
 }
+
 static int is_stamp(const WCHAR *s)
 {
     for (int i = 0; i < 15; i++)
@@ -410,6 +475,7 @@ static int is_stamp(const WCHAR *s)
             return 0;
     return s[15] == 0 || s[15] == L'-';
 }
+
 static void restore_originals(const WCHAR *dir, int first, int count)
 {
     static WCHAR names[256][24];
@@ -462,6 +528,7 @@ static void restore_originals(const WCHAR *dir, int first, int count)
         }
     }
 }
+
 static void copy_map(void)
 {
     WCHAR base[MAX_PATH], maps[MAX_PATH], dirp[MAX_PATH], file[MAX_PATH];
@@ -481,6 +548,7 @@ static void copy_map(void)
     if (d && !file_write(file, d, n))
         app_log(T(T_LOG_MAP), maps);
 }
+
 static DWORD check_dir(const WCHAR *dir)
 {
     WCHAR p[MAX_PATH];
@@ -489,6 +557,7 @@ static DWORD check_dir(const WCHAR *dir)
         return ERR_NOGAME;
     return game_running(dir) ? ERR_RUNNING : 0;
 }
+
 static DWORD home_put(const WCHAR *home, const WCHAR *rel, const void *data, DWORD size)
 {
     WCHAR p[MAX_PATH];
@@ -497,6 +566,7 @@ static DWORD home_put(const WCHAR *home, const WCHAR *rel, const void *data, DWO
     path_join(p, home, rel);
     return file_equals(p, data, size) ? 0 : file_write(p, data, size);
 }
+
 static DWORD home_dxvk(const WCHAR *dir, const WCHAR *home)
 {
     WCHAR p[MAX_PATH];
@@ -505,13 +575,61 @@ static DWORD home_dxvk(const WCHAR *dir, const WCHAR *home)
     if (e || file_exists(p))
         return e;
     char *old = read_in(dir, L"dxvk.conf", &n);
-    if (old && a_find(old, (int)n, "for RotWK"))
+    if (old && dxvk_conf_ours(old, (int)n))
         e = home_put(home, L"dxvk\\dxvk.conf", old, n);
     else
         e = home_put(home, L"dxvk\\dxvk.conf", res_get(RES_DXVKCONF, &n), n);
     mem_free(old);
     return e;
 }
+
+static int move_backup_entry(const WCHAR *src, const WCHAR *dst, DWORD attr, int depth)
+{
+    if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (file_exists(dst) || dir_exists(dst))
+            return 0;
+        SetFileAttributesW(src, FILE_ATTRIBUTE_NORMAL);
+        return MoveFileExW(src, dst, MOVEFILE_COPY_ALLOWED) != 0;
+    }
+    if (depth > 3 || file_exists(dst))
+        return 0;
+    if (!dir_exists(dst) && MoveFileExW(src, dst, 0))
+        return 1;
+    if (!CreateDirectoryW(dst, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return 0;
+    WCHAR pat[MAX_PATH];
+    path_join(pat, src, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    int moved = 0;
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (lstrcmpW(fd.cFileName, L".") == 0 || lstrcmpW(fd.cFileName, L"..") == 0)
+                continue;
+            WCHAR csrc[MAX_PATH], cdst[MAX_PATH];
+            path_join(csrc, src, fd.cFileName);
+            path_join(cdst, dst, fd.cFileName);
+            if (move_backup_entry(csrc, cdst, fd.dwFileAttributes, depth + 1))
+                moved = 1;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    SetFileAttributesW(src, FILE_ATTRIBUTE_NORMAL);
+    if (RemoveDirectoryW(src) && depth > 0)
+        moved = 1;
+    return moved;
+}
+
+static int migrate_old_backups(const WCHAR *dir, const WCHAR *home)
+{
+    WCHAR old_root[MAX_PATH], new_root[MAX_PATH];
+    path_join(old_root, dir, L"_turbo_backup");
+    if (!dir_exists(old_root))
+        return 0;
+    path_join(new_root, home, L"backup");
+    return move_backup_entry(old_root, new_root, FILE_ATTRIBUTE_DIRECTORY, 0);
+}
+
 DWORD op_install(const WCHAR *dir, int dxvk)
 {
     DWORD e = check_dir(dir), an = 0, bn = 0, hn = 0, tn, n;
@@ -524,6 +642,7 @@ DWORD op_install(const WCHAR *dir, int dxvk)
         return ERROR_PATH_NOT_FOUND;
     if ((e = home_make()) != 0)
         return e;
+
     char *a = read_in(dir, L"rotwk_turbo.ini", &an), *b = read_in(dir, L"rotwk_turbo_off.ini", &bn);
     char *h = a ? NULL : read_in(home, L"rotwk_turbo.ini", &hn);
     const char *user = a ? a : h;
@@ -542,6 +661,7 @@ DWORD op_install(const WCHAR *dir, int dxvk)
     ini_set(&on1, merged.p, merged.n, "Enabled", "1");
     ini_set(&ini, on1.p, on1.n, "Dxvk", dxvk ? "1" : "0");
     guard_stop();
+
     const BYTE *dll = res_get(RES_DINPUT8, &n);
     e = home_put(home, L"rotwk_turbo.ini", ini.p, (DWORD)ini.n);
     if (!e)
@@ -570,6 +690,8 @@ DWORD op_install(const WCHAR *dir, int dxvk)
             tx_report(&t);
     }
     if (!e) {
+        if (migrate_old_backups(dir, home))
+            moved = 1;
         if (moved)
             app_log(T(T_LOG_MOVED_HOME), home);
         if (wine_version()) {
@@ -599,6 +721,7 @@ DWORD op_install(const WCHAR *dir, int dxvk)
     buf_free(&ini);
     return e;
 }
+
 DWORD op_uninstall(const WCHAR *dir)
 {
     DWORD e = check_dir(dir);
@@ -645,6 +768,7 @@ DWORD op_uninstall(const WCHAR *dir)
     else
         app_log(T(T_LOG_NOTHING));
     restore_originals(dir, 0, 3);
+
     if (home_dir(home)) {
         static const WCHAR *const GONE[] = {L"dinput8.dll", L"dxvk\\d3d9.dll", L"RotWK_Turbo.exe"};
         for (int i = 0; i < 3; i++) {
@@ -662,12 +786,46 @@ DWORD op_uninstall(const WCHAR *dir)
     app_log(T(T_LOG_UNINSTALLED));
     return 0;
 }
+
+static int patch_in_dir(const WCHAR *dir)
+{
+    static const WCHAR *const REL[3] = {L"dinput8.dll", L"mss\\rotwk_turbo.asi", L"dsound.dll"};
+    WCHAR p[MAX_PATH];
+    for (int i = 0; i < 3; i++) {
+        path_join(p, dir, REL[i]);
+        if (file_exists(p) && is_ours(p, L"dinput8.dll"))
+            return 1;
+    }
+    return 0;
+}
+
+static char *read_or_seed_settings(const WCHAR *dir, DWORD *n)
+{
+    static const char MIN_INI[] = "[turbo]\r\nEnabled=1\r\n";
+    char *t = read_settings(dir, n);
+    if (t || !patch_in_dir(dir))
+        return t;
+    WCHAR home[MAX_PATH];
+    if (!home_dir(home) || home_make() != 0)
+        return NULL;
+    DWORD tn = 0;
+    const BYTE *tpl = res_get(RES_INI, &tn);
+    if (!tpl) {
+        tpl = (const BYTE *)MIN_INI;
+        tn = sizeof MIN_INI - 1;
+    }
+    if (home_put(home, L"rotwk_turbo.ini", tpl, tn) != 0)
+        return NULL;
+    return read_settings(dir, n);
+}
+
 static DWORD write_ini(const WCHAR *dir, Buf *o)
 {
     WCHAR p[MAX_PATH];
     settings_file(dir, p);
     return file_write(p, o->p, (DWORD)o->n);
 }
+
 DWORD op_dxvk(const WCHAR *dir, int on)
 {
     DWORD e = check_dir(dir), n;
@@ -678,7 +836,7 @@ DWORD op_dxvk(const WCHAR *dir, int on)
         return ERROR_PATH_NOT_FOUND;
     if ((e = home_make()) != 0 || (on && (e = home_dxvk(dir, home)) != 0))
         return e;
-    char *t0 = read_settings(dir, &n);
+    char *t0 = read_or_seed_settings(dir, &n);
     if (!t0)
         return ERR_NOTINST;
     Buf o = {0};
@@ -706,12 +864,13 @@ DWORD op_dxvk(const WCHAR *dir, int on)
     app_log(T(on ? T_LOG_DXVK_ON : T_LOG_DXVK_OFF));
     return 0;
 }
+
 DWORD op_set(const WCHAR *dir, const char *key, int val)
 {
     DWORD e = check_dir(dir), n;
     if (e)
         return e;
-    char *t = read_settings(dir, &n), v[16];
+    char *t = read_or_seed_settings(dir, &n), v[16];
     if (!t)
         return ERR_NOTINST;
     wsprintfA(v, "%d", val);
@@ -732,10 +891,14 @@ DWORD op_set(const WCHAR *dir, const char *key, int val)
 DWORD op_defaults(const WCHAR *dir)
 {
     DWORD e = check_dir(dir), tn;
+    WCHAR home[MAX_PATH];
     if (e)
         return e;
-    if (!ini_present(dir))
+    int had_ini = ini_present(dir);
+    if (!had_ini && !patch_in_dir(dir))
         return ERR_NOTINST;
+    if (!had_ini && (!home_dir(home) || (e = home_make()) != 0))
+        return e ? e : ERROR_PATH_NOT_FOUND;
     int en = ini_value(dir, "Enabled", 1), dx = ini_value(dir, "Dxvk", 0);
     const BYTE *tpl = res_get(RES_INI, &tn);
     if (!tpl)
@@ -752,29 +915,31 @@ DWORD op_defaults(const WCHAR *dir)
         app_log(T(T_LOG_DEFAULTS));
     return e;
 }
+
 DWORD op_hud(const WCHAR *dir, int on)
 {
     DWORD e = check_dir(dir), n;
     if (e)
         return e;
     WCHAR p[MAX_PATH];
-    conf_file(dir, p);
+    int in_home = conf_file(dir, p);
     char *t = (char *)file_read(p, &n);
-    if (!t || !a_find(t, (int)n, "for RotWK")) {
+    if (!t || (!in_home && !dxvk_conf_ours(t, (int)n))) {
         mem_free(t);
         return ERR_NOTINST;
     }
     const char *eol = a_find(t, (int)n, "\r\n") ? "\r\n" : "\n";
-    const char *line = on ? "dxvk.hud = fps,frametimes" : "# dxvk.hud = fps,frametimes";
+    int legacy_hash = a_find(t, (int)n, "#") != NULL;
+    const char *line = on ? "dxvk.hud = fps,frametimes" : (legacy_hash ? "# dxvk.hud = fps,frametimes" : "dxvk.hud =");
     Buf o = {0};
     Lines L = {t, (int)n, 0, 0, 0};
-    int done = 0, c;
+    int done = 0, c, v;
     while (next_line(&L)) {
         const char *s = t + L.ls;
         int len = L.le - L.ls;
         if (L.pos >= (int)n && len == 0)
             break;
-        if (conf_line_hud(s, len, &c)) {
+        if (conf_line_hud(s, len, &c, &v)) {
             if (!done)
                 buf_str(&o, line), buf_str(&o, eol), done = 1;
             continue;

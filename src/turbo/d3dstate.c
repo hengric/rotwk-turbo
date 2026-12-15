@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <emmintrin.h>
 #include <string.h>
+
 #define D3D_OK S_OK
+
 enum {
     VT_RELEASE = 2, VT_RESET = 16, VT_SETTRANSFORM = 44, VT_SETRENDERSTATE = 57, VT_GETRENDERSTATE = 58,
     VT_CREATESB = 59, VT_BEGINSB = 60, VT_ENDSB = 61, VT_GETTEXTURE = 64, VT_SETTEXTURE = 65, VT_GETTSS = 66,
@@ -13,6 +15,7 @@ enum {
     VT_SETPSF = 109, VT_GETPSF = 110
 };
 enum { SB_APPLY = 5, D3DSBT_ALL = 1 };
+
 enum { K_RS, K_SS, K_TSS, K_TEX, K_VSF, K_PSF, K_SHADER, K_DECL, K_STREAM, K_IB, K_XFORM, K_APPLY, K_RESET, K_N };
 static const char *const kname[K_N] = {"rs", "samp", "tss", "tex", "vsconst", "psconst", "shader", "decl",
                                       "stream", "ib", "xform", "sb.apply", "reset"};
@@ -47,6 +50,7 @@ static struct {
 static int g_recording;
 static int g_mode;
 static void **g_vt;
+
 static void forget_all(void)
 {
     memset(S.rs_ok, 0, sizeof S.rs_ok);
@@ -58,6 +62,7 @@ static void forget_all(void)
     S.vs_ok = S.ps_ok = S.decl_ok = S.fvf_ok = S.ib_ok = 0;
     memset(S.vb_ok, 0, sizeof S.vb_ok);
 }
+
 static int samp_index(DWORD s)
 {
     if (s < 16)
@@ -66,6 +71,7 @@ static int samp_index(DWORD s)
         return 16 + (int)(s - 256);
     return -1;
 }
+
 typedef HRESULT(WINAPI *Get1_t)(void *, DWORD, DWORD *);
 typedef HRESULT(WINAPI *Get2_t)(void *, DWORD, DWORD, DWORD *);
 typedef HRESULT(WINAPI *GetP_t)(void *, void **);
@@ -78,6 +84,7 @@ static void release(void *p)
     if (p)
         ((ULONG(WINAPI *)(void *))(*(void ***)p)[VT_RELEASE])(p);
 }
+
 static int dev_ptr(void *d, int slot, void *want)
 {
     void *p = NULL;
@@ -86,11 +93,13 @@ static int dev_ptr(void *d, int slot, void *want)
     release(p);
     return p == want;
 }
+
 static void mismatch(int kind, unsigned a, unsigned b, unsigned want, unsigned have)
 {
     if (g_n[kind].bad++ < 20)
         tlog("d3d state MISMATCH %s [%u][%u]: shadow %08x, device %08x", kname[kind], a, b, want, have);
 }
+
 static int chk_rs(void *d, DWORD st, DWORD v)
 {
     DWORD h = v;
@@ -99,6 +108,7 @@ static int chk_rs(void *d, DWORD st, DWORD v)
         mismatch(K_RS, st, 0, v, h);
     return h == v;
 }
+
 static int chk_ss(void *d, DWORD s, DWORD t, DWORD v)
 {
     DWORD h = v;
@@ -107,6 +117,7 @@ static int chk_ss(void *d, DWORD s, DWORD t, DWORD v)
         mismatch(K_SS, s, t, v, h);
     return h == v;
 }
+
 static int chk_tss(void *d, DWORD s, DWORD t, DWORD v)
 {
     DWORD h = v;
@@ -115,6 +126,7 @@ static int chk_tss(void *d, DWORD s, DWORD t, DWORD v)
         mismatch(K_TSS, s, t, v, h);
     return h == v;
 }
+
 static int chk_tex(void *d, DWORD s, void *t)
 {
     void *p = NULL;
@@ -125,6 +137,7 @@ static int chk_tex(void *d, DWORD s, void *t)
         mismatch(K_TEX, s, 0, (unsigned)(uintptr_t)t, (unsigned)(uintptr_t)p);
     return p == t;
 }
+
 static int chk_ptr(void *d, int kind, int slot, void *want)
 {
     int ok = dev_ptr(d, slot, want);
@@ -141,6 +154,7 @@ static int chk_fvf(void *d, DWORD f)
         mismatch(K_DECL, 0, 0, f, h);
     return h == f;
 }
+
 static int chk_stream(void *d, UINT n, void *vb, UINT off, UINT stride)
 {
     void *p = NULL;
@@ -153,6 +167,7 @@ static int chk_stream(void *d, UINT n, void *vb, UINT off, UINT stride)
         mismatch(K_STREAM, n, 0, (unsigned)(uintptr_t)vb, (unsigned)(uintptr_t)p);
     return ok;
 }
+
 static int chk_consts(void *d, int kind, int slot, UINT start, const float *v, UINT count)
 {
     float h[4 * 32];
@@ -167,6 +182,7 @@ static int chk_consts(void *d, int kind, int slot, UINT start, const float *v, U
     }
     return 1;
 }
+
 typedef HRESULT(WINAPI *RS_t)(void *, DWORD, DWORD);
 typedef HRESULT(WINAPI *SS_t)(void *, DWORD, DWORD, DWORD);
 typedef HRESULT(WINAPI *TEX_t)(void *, DWORD, void *);
@@ -176,10 +192,12 @@ typedef HRESULT(WINAPI *FVF_t)(void *, DWORD);
 typedef HRESULT(WINAPI *STREAM_t)(void *, UINT, void *, UINT, UINT);
 typedef HRESULT(WINAPI *XF_t)(void *, DWORD, const void *);
 typedef HRESULT(WINAPI *RESET_t)(void *, void *);
+typedef HRESULT(WINAPI *PRESENT_t)(void *, const RECT *, const RECT *, HWND, const RGNDATA *);
 typedef HRESULT(WINAPI *CREATESB_t)(void *, DWORD, void **);
 typedef HRESULT(WINAPI *BEGINSB_t)(void *);
 typedef HRESULT(WINAPI *ENDSB_t)(void *, void **);
 typedef HRESULT(WINAPI *APPLY_t)(void *);
+
 static RS_t o_rs;
 static SS_t o_ss, o_tss;
 static TEX_t o_tex;
@@ -189,10 +207,12 @@ static FVF_t o_fvf;
 static STREAM_t o_stream;
 static XF_t o_xf;
 static RESET_t o_reset;
+static PRESENT_t o_st_present;
 static CREATESB_t o_createsb;
 static BEGINSB_t o_beginsb;
 static ENDSB_t o_endsb;
 static APPLY_t o_apply;
+
 #define SAME_OR_SET(kind, okv, cur, val, check)                                                             \
     do {                                                                                                     \
         g_n[kind].calls++;                                                                                   \
@@ -208,12 +228,14 @@ static APPLY_t o_apply;
         (okv) = 1;                                                                                           \
         (cur) = (val);                                                                                       \
     } while (0)
+
 static HRESULT WINAPI h_rs(void *d, DWORD st, DWORD v)
 {
     if (st < 256)
         SAME_OR_SET(K_RS, S.rs_ok[st], S.rs[st], v, chk_rs(d, st, v));
     return o_rs(d, st, v);
 }
+
 static HRESULT WINAPI h_ss(void *d, DWORD s, DWORD t, DWORD v)
 {
     int i = samp_index(s);
@@ -228,6 +250,7 @@ static HRESULT WINAPI h_tss(void *d, DWORD s, DWORD t, DWORD v)
         SAME_OR_SET(K_TSS, S.tss_ok[s][t], S.tss[s][t], v, chk_tss(d, s, t, v));
     return o_tss(d, s, t, v);
 }
+
 static HRESULT WINAPI h_tex(void *d, DWORD s, void *t)
 {
     int i = samp_index(s);
@@ -241,11 +264,13 @@ static HRESULT WINAPI h_vs(void *d, void *p)
     SAME_OR_SET(K_SHADER, S.vs_ok, S.vs, p, chk_ptr(d, K_SHADER, VT_GETVS, p));
     return o_vs(d, p);
 }
+
 static HRESULT WINAPI h_ps(void *d, void *p)
 {
     SAME_OR_SET(K_SHADER, S.ps_ok, S.ps, p, chk_ptr(d, K_SHADER, VT_GETPS, p));
     return o_ps(d, p);
 }
+
 static HRESULT WINAPI h_decl(void *d, void *p)
 {
     if (!g_recording)
@@ -267,6 +292,7 @@ static HRESULT WINAPI h_ib(void *d, void *p)
     SAME_OR_SET(K_IB, S.ib_ok, S.ib, p, chk_ptr(d, K_IB, VT_GETINDICES, p));
     return o_ib(d, p);
 }
+
 static HRESULT WINAPI h_stream(void *d, UINT n, void *vb, UINT off, UINT stride)
 {
     g_n[K_STREAM].calls++;
@@ -285,11 +311,13 @@ static HRESULT WINAPI h_stream(void *d, UINT n, void *vb, UINT off, UINT stride)
     }
     return o_stream(d, n, vb, off, stride);
 }
+
 static volatile uint32_t g_vs_regs, g_vs_changed;
 static struct {
     uint16_t start, count;
     uint32_t n;
 } g_ranges[64];
+
 static void range_seen(UINT start, UINT count)
 {
     for (int i = 0; i < 64; i++) {
@@ -301,6 +329,7 @@ static void range_seen(UINT start, UINT count)
         return;
     }
 }
+
 static int consts_same(float (*cache)[4], uint8_t *ok, UINT nreg, UINT start, const float *v, UINT count)
 {
     if (!v || start + count > nreg)
@@ -320,6 +349,7 @@ static int consts_same(float (*cache)[4], uint8_t *ok, UINT nreg, UINT start, co
     }
     return same;
 }
+
 static HRESULT WINAPI h_vsf(void *d, UINT start, const float *v, UINT count)
 {
     g_n[K_VSF].calls++;
@@ -334,8 +364,10 @@ static HRESULT WINAPI h_vsf(void *d, UINT start, const float *v, UINT count)
     }
     return o_vsf(d, start, v, count);
 }
+
 #define CD_GAP 8
 static volatile uint32_t g_cd_calls, g_cd_regs, g_cd_sent, g_cd_uploads, g_cd_bad;
+
 static HRESULT WINAPI h_vsf_diff(void *d, UINT start, const float *v, UINT count)
 {
     if (g_recording || !v || !count || start >= 256 || start + count > 256) {
@@ -387,6 +419,7 @@ static HRESULT WINAPI h_vsf_diff(void *d, UINT start, const float *v, UINT count
     }
     return hr;
 }
+
 static HRESULT WINAPI h_psf(void *d, UINT start, const float *v, UINT count)
 {
     g_n[K_PSF].calls++;
@@ -399,11 +432,13 @@ static HRESULT WINAPI h_psf(void *d, UINT start, const float *v, UINT count)
     }
     return o_psf(d, start, v, count);
 }
+
 static HRESULT WINAPI h_xf(void *d, DWORD st, const void *m)
 {
     g_n[K_XFORM].calls++;
     return o_xf(d, st, m);
 }
+
 static HRESULT WINAPI h_apply(void *sb)
 {
     g_n[K_APPLY].calls++;
@@ -411,6 +446,7 @@ static HRESULT WINAPI h_apply(void *sb)
     forget_all();
     return hr;
 }
+
 static void hook_apply(void *sb)
 {
     if (o_apply || !sb)
@@ -419,6 +455,7 @@ static void hook_apply(void *sb)
     if (hook_create((uintptr_t)fn, (void *)h_apply, (void **)&o_apply))
         MH_EnableHook(fn);
 }
+
 static HRESULT WINAPI h_createsb(void *d, DWORD type, void **out)
 {
     HRESULT hr = o_createsb(d, type, out);
@@ -426,11 +463,13 @@ static HRESULT WINAPI h_createsb(void *d, DWORD type, void **out)
         hook_apply(*out);
     return hr;
 }
+
 static HRESULT WINAPI h_beginsb(void *d)
 {
     g_recording = 1;
     return o_beginsb(d);
 }
+
 static HRESULT WINAPI h_endsb(void *d, void **out)
 {
     HRESULT hr = o_endsb(d, out);
@@ -439,6 +478,7 @@ static HRESULT WINAPI h_endsb(void *d, void **out)
         hook_apply(*out);
     return hr;
 }
+
 static HRESULT WINAPI h_reset(void *d, void *pp)
 {
     g_n[K_RESET].calls++;
@@ -447,6 +487,21 @@ static HRESULT WINAPI h_reset(void *d, void *pp)
     g_recording = 0;
     return hr;
 }
+
+void d3dstate_present(void)
+{
+    if (g_vt)
+        forget_all();
+}
+
+static HRESULT WINAPI h_st_present(void *d, const RECT *a, const RECT *b, HWND w, const RGNDATA *r)
+{
+    forget_all();
+    HRESULT hr = o_st_present(d, a, b, w, r);
+    forget_all();
+    return hr;
+}
+
 static int d3d9_is_wrapper(void)
 {
     char dll[MAX_PATH], sys[MAX_PATH];
@@ -464,6 +519,7 @@ static int d3d9_is_wrapper(void)
     n = GetSystemDirectoryA(sys, MAX_PATH);
     return !(n && n < MAX_PATH && !lstrcmpiA(dll, sys));
 }
+
 void d3dstate_install(void *dev)
 {
     void **vt = *(void ***)dev;
@@ -509,6 +565,8 @@ void d3dstate_install(void *dev)
     };
     if (g_cfg.const_diff)
         h[12].det = (void *)h_vsf_diff;
+    if (!g_cfg.d3d_hooks && hook_create((uintptr_t)vt[17], (void *)h_st_present, (void **)&o_st_present))
+        MH_EnableHook(vt[17]);
     int ok = 0, want = 0;
     for (unsigned i = 0; i < sizeof h / sizeof h[0]; i++) {
         int slot = h[i].slot;
@@ -523,6 +581,7 @@ void d3dstate_install(void *dev)
          g_mode == 2 ? "redundant calls dropped" : g_mode == 3 ? "verify against the device" : "statistics",
          g_cfg.const_diff ? ", vertex shader constants sent as changed runs" : "");
 }
+
 void constdiff_report(int frames)
 {
     static uint32_t lc, lr, ls, lu, lb;

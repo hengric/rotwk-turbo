@@ -2,8 +2,10 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+
 #define WM_APP_VK (WM_APP + 1)
 #define WM_APP_DO (WM_APP + 2)
+
 enum {
     ID_DIR_LABEL = 100, ID_DIR_EDIT, ID_BROWSE, ID_LANG, ID_ABOUT, ID_GAMEDAT,
     ID_GRP_STATE, ID_L_PATCH, ID_V_PATCH, ID_L_DXVK, ID_V_DXVK, ID_L_GPUS, ID_V_GPUS, ID_L_GPUPREF, ID_V_GPUPREF,
@@ -11,13 +13,15 @@ enum {
     ID_GRP_LAST, ID_LAST1, ID_LAST2, ID_CHART, ID_LOG,
     ID_HUD, ID_LAST3, ID_LINE0, ID_MAX = 200
 };
+
 enum { A_INSTALL, A_UNINSTALL, A_ON, A_OFF, A_DXVK_ON, A_DXVK_OFF, A_DEFAULTS, A_SET, A_COUNT };
 static const WCHAR *const ACTION_NAMES[A_COUNT] = {L"install", L"uninstall", L"on", L"off", L"dxvk-on", L"dxvk-off",
                                                   L"defaults", L"set"};
+
 typedef struct {
     int gamedat;
     DWORD stamp;
-    int dll, same;
+    int dll, plugin, same;
     WCHAR ver[24], date[32];
     DWORD vernum;
     int ini, enabled, legacy_off;
@@ -28,6 +32,7 @@ typedef struct {
     int home_dll;
     int guard;
 } State;
+
 static HINSTANCE g_inst;
 static HWND g_wnd;
 static WCHAR g_dir[MAX_PATH];
@@ -44,12 +49,14 @@ static COLORREF g_color[ID_MAX];
 static int g_quit, g_do = -1, g_val, g_dxvk_arg = -1, g_exit;
 static char g_key[64];
 static HANDLE g_logfile = INVALID_HANDLE_VALUE;
+
 #define S(x) MulDiv((x), g_dpi, 96)
 #define C_DEFAULT CLR_INVALID
 #define C_GREEN RGB(0, 128, 0)
 #define C_RED RGB(192, 0, 0)
 #define C_ORANGE RGB(176, 96, 0)
 #define C_GRAY GetSysColor(COLOR_GRAYTEXT)
+
 void app_log(const WCHAR *fmt, ...)
 {
     static WCHAR msg[1100], line[1200];
@@ -74,6 +81,7 @@ void app_log(const WCHAR *fmt, ...)
             WriteFile(g_logfile, u, (DWORD)m - 1, &wr, NULL);
     }
 }
+
 static HWND add(const WCHAR *cls, DWORD style, DWORD ex, int x, int y, int w, int h, int id, HFONT f)
 {
     HWND c = CreateWindowExW(ex, cls, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, S(x), S(y), S(w), S(h),
@@ -81,6 +89,7 @@ static HWND add(const WCHAR *cls, DWORD style, DWORD ex, int x, int y, int w, in
     SendMessageW(c, WM_SETFONT, (WPARAM)f, FALSE);
     return c;
 }
+
 static void set_text(int id, const WCHAR *s, COLORREF c)
 {
     WCHAR old[1024];
@@ -93,20 +102,24 @@ static void set_text(int id, const WCHAR *s, COLORREF c)
         InvalidateRect(h, NULL, TRUE);
     }
 }
+
 static void enable(int id, int on)
 {
     EnableWindow(GetDlgItem(g_wnd, id), on);
 }
+
 #define LX 12
 #define LW 470
 #define CLIENT_W (LX + LW + LX)
 #define CLIENT_H 682
+
 static void create_controls(void)
 {
     add(L"STATIC", SS_LEFT, 0, LX, 92, LW, 18, ID_GRP_STATE, g_bold);
     add(L"STATIC", SS_ETCHEDHORZ, 0, LX, 111, LW, 2, ID_LINE0, g_font);
     add(L"STATIC", SS_LEFT, 0, LX, 400, LW, 18, ID_GRP_LAST, g_bold);
     add(L"STATIC", SS_ETCHEDHORZ, 0, LX, 419, LW, 2, ID_LINE0 + 1, g_font);
+
     add(L"STATIC", SS_LEFT, 0, LX, 14, 200, 18, ID_DIR_LABEL, g_bold);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX + LW - 184, 8, 92, 25, ID_LANG, g_font);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX + LW - 88, 8, 88, 25, ID_ABOUT, g_font);
@@ -123,15 +136,16 @@ static void create_controls(void)
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, vx, 200, vw, 46, ID_V_GPUS, g_font);
     add(L"STATIC", SS_LEFT, 0, lx, 248, 98, 18, ID_L_GPUPREF, g_font);
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, vx, 248, vw, 18, ID_V_GPUPREF, g_font);
+
     int bw = (LW - 8) / 3;
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX, 272, bw, 28, ID_INSTALL, g_font);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX + bw + 4, 272, bw, 28, ID_TOGGLE, g_font);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX + 2 * (bw + 4), 272, LW - 2 * (bw + 4), 28, ID_UNINSTALL, g_font);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX, 304, bw, 28, ID_DXVK, g_font);
     add(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, 0, LX + bw + 4, 304, LW - bw - 4, 28, ID_GPUPREF, g_font);
-
     add(L"BUTTON", BS_CHECKBOX | WS_TABSTOP, 0, LX + 2, 338, LW - 4, 20, ID_HUD, g_font);
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, LX, 364, LW, 32, ID_NOTICE, g_font);
+
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, LX + 12, 424, LW - 24, 18, ID_LAST1, g_font);
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, LX + 12, 442, LW - 24, 18, ID_LAST2, g_font);
     add(L"STATIC", SS_LEFT | SS_NOPREFIX, 0, LX + 12, 460, LW - 24, 30, ID_LAST3, g_small);
@@ -140,6 +154,7 @@ static void create_controls(void)
                    94, ID_LOG, g_small);
     SendMessageW(log, EM_SETLIMITTEXT, 1 << 20, 0);
 }
+
 static void apply_texts(void)
 {
     WCHAR t[256];
@@ -155,6 +170,7 @@ static void apply_texts(void)
     for (unsigned i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
         SetDlgItemTextW(g_wnd, fixed[i].id, T(fixed[i].text));
 }
+
 static const WCHAR *vk_ver(DWORD v, WCHAR *out)
 {
     wsprintfW(out, L"%lu.%lu", (unsigned long)(v >> 22), (unsigned long)((v >> 12) & 0x3ff));
@@ -213,6 +229,7 @@ static void gpu_text(WCHAR *out, int cap)
         }
     }
 }
+
 static void fmt_when(const FILETIME *ft, WCHAR *out)
 {
     FILETIME lt;
@@ -222,6 +239,7 @@ static void fmt_when(const FILETIME *ft, WCHAR *out)
         wsprintfW(out, g_lang ? L"%04u-%02u-%02u %02u:%02u" : L"%02u.%02u.%04u %02u:%02u",
                   g_lang ? st.wYear : st.wDay, st.wMonth, g_lang ? st.wDay : st.wYear, st.wHour, st.wMinute);
 }
+
 static void last_game_text(void)
 {
     WCHAR l1[400], l2[300], when[40], dur[40], patch[40], a[16], b[16], c[16];
@@ -282,6 +300,7 @@ static void last_game_text(void)
     }
     InvalidateRect(GetDlgItem(g_wnd, ID_CHART), NULL, TRUE);
 }
+
 static void refresh(void)
 {
     WCHAR p[MAX_PATH], t[1024], a[200];
@@ -301,9 +320,12 @@ static void refresh(void)
         w_fmt(t, 1024, T(T_GD_OTHER), (unsigned)s->stamp);
         set_text(ID_GAMEDAT, t, C_ORANGE);
     }
+
     if (s->gamedat) {
         path_join(p, g_dir, L"dinput8.dll");
         s->dll = dll_info(p, s->ver, &s->vernum, &s->same, s->date);
+        if (s->dll != 1)
+            s->plugin = plugin_info(g_dir, s->ver, &s->vernum, &s->same, s->date);
         s->ini = ini_present(g_dir);
         s->enabled = ini_value(g_dir, "Enabled", 1);
         s->legacy_off = s->ini && ini_legacy_off(g_dir);
@@ -320,17 +342,19 @@ static void refresh(void)
         }
     }
     s->guard = guard_running() ? 2 : guard_registered() ? 1 : 0;
-    int modern = s->dll == 1 && s->vernum >= VERNUM_ENABLED_KEY;
+    int active = s->dll == 1 || s->plugin != 0;
+    int modern = active && s->vernum >= VERNUM_ENABLED_KEY;
     int on = modern ? s->enabled != 0 : !s->legacy_off;
     int guardable = !g_wine && (g_launcher || s->guard);
+
     COLORREF pc = C_DEFAULT;
-    if (s->dll == 0 && s->home_dll && s->gamedat) {
+    if (!active && s->dll == 0 && s->home_dll && s->gamedat) {
         lstrcpyW(t, T(T_P_REMOVED));
         w_cat(t, 1024, T(s->guard == 2 ? T_P_BACK_SOON : T_P_BACK_INSTALL));
         pc = C_ORANGE;
-    } else if (s->dll == 0) {
+    } else if (!active && s->dll == 0) {
         lstrcpyW(t, T(T_P_NONE));
-    } else if (s->dll == 2) {
+    } else if (!active && s->dll == 2) {
         lstrcpyW(t, T(T_P_FOREIGN));
         pc = C_ORANGE;
     } else {
@@ -338,6 +362,8 @@ static void refresh(void)
             w_fmt(t, 1024, T(T_P_VER), s->ver);
         else
             w_fmt(t, 1024, T(T_P_LEGACY), s->date);
+        if (s->plugin)
+            w_cat(t, 1024, s->plugin == 1 ? L" (mss\\rotwk_turbo.asi)" : L" (dsound.dll)");
         w_cat(t, 1024, L", ");
         if (s->same)
             lstrcpyW(a, T(T_P_CURRENT));
@@ -351,7 +377,7 @@ static void refresh(void)
         w_cat(t, 1024, L" — ");
         w_cat(t, 1024, T(on ? T_P_ON : T_P_OFF));
         pc = on && s->same ? C_GREEN : C_ORANGE;
-        if (guardable && s->vernum >= VERNUM_HOME) {
+        if (s->dll == 1 && guardable && s->vernum >= VERNUM_HOME) {
             w_cat(t, 1024, L"\r\n");
             w_cat(t, 1024, T(s->guard == 2 ? T_P_GUARDED : T_P_UNGUARDED));
             if (s->guard != 2)
@@ -359,6 +385,7 @@ static void refresh(void)
         }
     }
     set_text(ID_V_PATCH, t, pc);
+
     if (s->d3d9 == 1)
         w_fmt(t, 1024, T(T_D_OURS), DXVK_VERSION);
     else
@@ -376,6 +403,7 @@ static void refresh(void)
     set_text(ID_V_GPUPREF, t, prefs && s->gpupref == 2 ? C_GREEN : C_DEFAULT);
     ShowWindow(GetDlgItem(g_wnd, ID_GPUPREF), prefs ? SW_SHOW : SW_HIDE);
     SetDlgItemTextW(g_wnd, ID_GPUPREF, T(s->gpupref == 2 ? T_B_GPU_AUTO : T_B_GPU_HIGH));
+
     int free_ = s->gamedat && !g_running;
     int havefiles = kit_files_present();
     if (s->dll != 1)
@@ -390,20 +418,21 @@ static void refresh(void)
     enable(ID_TOGGLE, free_ && modern);
     enable(ID_UNINSTALL, free_ && (s->dll == 1 || s->game_ini || s->d3d9 == 1 || s->home_dll || s->guard));
     SetDlgItemTextW(g_wnd, ID_DXVK, T(s->d3d9 == 1 ? T_B_DXVK_OFF : T_B_DXVK_ON));
-    enable(ID_DXVK, free_ && s->dll == 1 && s->vernum >= VERNUM_HOME &&
+    enable(ID_DXVK, free_ && active && s->vernum >= VERNUM_HOME &&
                         (s->d3d9 == 1 || (g_vk.done && g_vk.result == 0 && havefiles)));
     enable(ID_GPUPREF, free_);
     CheckDlgButton(g_wnd, ID_HUD, s->hud > 0 ? BST_CHECKED : BST_UNCHECKED);
     enable(ID_HUD, free_ && modern && s->d3d9 == 1 && s->hud >= 0);
+
     if (!havefiles)
         set_text(ID_NOTICE, T(T_N_NOFILES), C_RED);
     else if (g_running)
         set_text(ID_NOTICE, T(T_N_RUNNING), C_RED);
     else if (s->gamedat && !g_ucrt)
         set_text(ID_NOTICE, T(T_N_UCRT), C_RED);
-    else if (s->dll == 1 && !modern)
+    else if (active && !modern)
         set_text(ID_NOTICE, T(T_N_UPDATE), C_ORANGE);
-    else if (s->dll == 1 && s->vernum < VERNUM_HOME)
+    else if (active && s->vernum < VERNUM_HOME)
         set_text(ID_NOTICE, T(T_N_UPDATE17), C_ORANGE);
     else if (s->gamedat && !s->writable && !g_elevated)
         set_text(ID_NOTICE, T(T_N_ADMIN), C_ORANGE);
@@ -411,6 +440,7 @@ static void refresh(void)
         set_text(ID_NOTICE, L"", C_DEFAULT);
     last_game_text();
 }
+
 static void draw_chart(HDC dc, RECT r)
 {
     FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
@@ -505,10 +535,12 @@ static void draw_chart(HDC dc, RECT r)
 #undef PX
 #undef PY
 }
+
 static int needs_vk(int a)
 {
     return a == A_INSTALL || a == A_DXVK_ON;
 }
+
 static int want_dxvk(void)
 {
     if (g_dxvk_arg >= 0)
@@ -517,6 +549,7 @@ static int want_dxvk(void)
         return g_st.d3d9 == 1 && g_vk.result != 1 && g_vk.result != 2;
     return g_vk.result == 0;
 }
+
 static void quote_dir(WCHAR *out, int cap)
 {
     lstrcpynW(out, g_dir, cap - 2);
@@ -559,6 +592,7 @@ static int elevate(int a)
         DestroyWindow(g_wnd);
     return (int)code;
 }
+
 static DWORD run_op(int a)
 {
     switch (a) {
@@ -578,6 +612,7 @@ static DWORD run_op(int a)
     }
     return ERROR_INVALID_FUNCTION;
 }
+
 static int act(int a)
 {
     WCHAR msg[600];
@@ -624,6 +659,7 @@ static int act(int a)
         refresh();
     return e == ERR_RUNNING ? 3 : e == ERR_NOGAME ? 4 : e ? 1 : 0;
 }
+
 static void gpu_toggle(void)
 {
     if (g_running)
@@ -639,6 +675,7 @@ static void gpu_toggle(void)
     }
     refresh();
 }
+
 static int CALLBACK browse_cb(HWND h, UINT msg, LPARAM lp, LPARAM data)
 {
     (void)lp;
@@ -646,6 +683,7 @@ static int CALLBACK browse_cb(HWND h, UINT msg, LPARAM lp, LPARAM data)
         SendMessageW(h, BFFM_SETSELECTIONW, TRUE, data);
     return 0;
 }
+
 static void browse(void)
 {
     WCHAR name[MAX_PATH], path[MAX_PATH], d[MAX_PATH];
@@ -673,6 +711,7 @@ static void browse(void)
     app_log(T(T_LOG_START), TURBO_VER_WSTR, g_dir);
     refresh();
 }
+
 static void about(void)
 {
     static const WCHAR CLS[] = L"RotWKTurboAbout";
@@ -717,12 +756,14 @@ static void about(void)
     mem_free(text);
     mem_free(u);
 }
+
 static void finish(int code)
 {
     g_exit = code;
     if (g_quit)
         DestroyWindow(g_wnd);
 }
+
 static DWORD WINAPI vk_thread(LPVOID unused)
 {
     (void)unused;
@@ -824,6 +865,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
+
 static void fonts(void)
 {
     NONCLIENTMETRICSW ncm;
@@ -843,10 +885,12 @@ static void fonts(void)
     lf.lfHeight = lf.lfHeight * 9 / 10;
     g_small = CreateFontIndirectW(&lf);
 }
+
 static int arg_is(const WCHAR *a, const WCHAR *name)
 {
     return (a[0] == L'/' || a[0] == L'-') && lstrcmpiW(a + 1, name) == 0;
 }
+
 static int app_main(int argc, LPWSTR *argv)
 {
     WCHAR lang[8], logpath[MAX_PATH] = L"";
@@ -898,6 +942,7 @@ static int app_main(int argc, LPWSTR *argv)
     }
     if (!g_dir[0])
         find_game_dir(g_dir);
+
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES};
     InitCommonControlsEx(&icc);
@@ -907,6 +952,7 @@ static int app_main(int argc, LPWSTR *argv)
     if (g_dpi < 96)
         g_dpi = 96;
     fonts();
+
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = g_inst;
@@ -928,6 +974,7 @@ static int app_main(int argc, LPWSTR *argv)
         return 1;
     create_controls();
     apply_texts();
+
     g_build = windows_build();
     g_wine = wine_version();
     g_ucrt = ucrt_present();
@@ -946,6 +993,7 @@ static int app_main(int argc, LPWSTR *argv)
     SetTimer(g_wnd, 1, 1500, NULL);
     if (g_do >= 0 && !needs_vk(g_do))
         PostMessageW(g_wnd, WM_APP_DO, 0, 0);
+
     MSG m;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
         if (!IsDialogMessageW(g_wnd, &m)) {
@@ -957,6 +1005,7 @@ static int app_main(int argc, LPWSTR *argv)
         CloseHandle(g_logfile);
     return g_exit;
 }
+
 int WINAPI wWinMainCRTStartup(void)
 {
     int argc = 0;

@@ -1,11 +1,14 @@
 #include "turbo.h"
 #include <psapi.h>
+
 #define TEXT_LO 0x00401000u
 #define TEXT_HI 0x00bd0000u
 #define STACK_COPY (32 * 1024)
+
 static uint8_t *g_retmap;
 static HANDLE g_thread, g_out;
 static volatile LONG g_stop;
+
 int is_ret_site(uintptr_t a)
 {
     if (a < TEXT_LO + 8 || a >= TEXT_HI)
@@ -13,6 +16,7 @@ int is_ret_site(uintptr_t a)
     uintptr_t i = a - TEXT_LO;
     return (g_retmap[i >> 3] >> (i & 7)) & 1;
 }
+
 int retmap_init(void)
 {
     if (g_retmap)
@@ -47,6 +51,7 @@ int retmap_init(void)
     }
     return 1;
 }
+
 static void dump_modules(void)
 {
     HMODULE mods[512];
@@ -72,6 +77,7 @@ static void dump_modules(void)
     }
     CloseHandle(f);
 }
+
 #pragma pack(push, 1)
 typedef struct {
     uint32_t eip;
@@ -81,6 +87,7 @@ typedef struct {
 #pragma pack(pop)
 #define MARK_EIP 0xffffffffu
 #define MARK_PHASE 0xffffu
+
 static int in_ticks(uint32_t frame)
 {
     for (int i = 0; i < g_cfg.profile_ticks_n; i++)
@@ -88,6 +95,7 @@ static int in_ticks(uint32_t frame)
             return 1;
     return 0;
 }
+
 static DWORD WINAPI sampler(LPVOID unused)
 {
     (void)unused;
@@ -103,6 +111,7 @@ static DWORD WINAPI sampler(LPVOID unused)
     uint64_t step = (uint64_t)fq.QuadPart * period_us / 1000000u;
     unsigned long samples = 0;
     uint32_t marked = 0xffffffffu;
+
     timeBeginPeriod(1);
     while (!g_stop) {
         next += step;
@@ -119,6 +128,11 @@ static DWORD WINAPI sampler(LPVOID unused)
         uint32_t frame = g_game_frame;
         if (g_cfg.profile_ticks_n && !in_ticks(frame))
             continue;
+        if (olen > sizeof out - (2 * sizeof(SampleHead) + 65 * 4)) {
+            DWORD wr;
+            WriteFile(g_out, out, (DWORD)olen, &wr, NULL);
+            olen = 0;
+        }
         if (frame != marked) {
             SampleHead mh = {MARK_EIP, MARK_PHASE, 1};
             memcpy(out + olen, &mh, sizeof mh);
@@ -156,6 +170,7 @@ static DWORD WINAPI sampler(LPVOID unused)
         olen += sizeof sh;
         memcpy(out + olen, rets, n * 4u);
         olen += n * 4u;
+
         if (olen > sizeof out - (2 * sizeof sh + 65 * 4) || (samples & 511) == 511) {
             DWORD wr;
             WriteFile(g_out, out, (DWORD)olen, &wr, NULL);
@@ -174,6 +189,7 @@ static DWORD WINAPI sampler(LPVOID unused)
     tlog("profiler: %lu samples", samples);
     return 0;
 }
+
 void sampler_start(void)
 {
     char path[MAX_PATH];
@@ -186,6 +202,7 @@ void sampler_start(void)
     tlog("profiler: %d Hz, depth %d%s", g_cfg.profile_hz, g_cfg.profile_depth,
          g_cfg.profile_ticks_n ? ", only in ProfileTicks" : "");
 }
+
 void sampler_stop(void)
 {
     g_stop = 1;

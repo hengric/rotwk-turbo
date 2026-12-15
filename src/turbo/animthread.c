@@ -1,11 +1,13 @@
 #include "turbo.h"
 #include <emmintrin.h>
+
 #define VA_SCENE_PASS 0x0046fe84u
 #define VA_SINGLE     0x005a3f70u
 #define VA_HTREE      0x00562440u
 #define VA_ADVANCE    0x005a4a70u
 #define VA_BLENDOBJ   0x005a3fe0u
 #define VA_BLEND      0x00563e40u
+
 #define HDR   0x34u
 #define PIV   0x58u
 #define OUT0  0x30u
@@ -15,20 +17,25 @@
 #define HN    (1 << HBITS)
 #define SETN  16384
 #define ARENA (24u << 20)
+
 enum { Q = 0, RUN = 1, DONE = 2, FAIL = 3, TAKEN = 4 };
+
 typedef struct {
     uint8_t *obj, *htree, *anim, *rec;
     volatile LONG state;
     uint32_t frame, n, rb, sb, mode, anim2, frame2, blend;
     uint8_t *h0, *h1, *p1, *r0, *r1, *s0;
+
     float root[12];
 } Cand;
+
 typedef void(THISCALL *Upd_t)(uint8_t *self, const float *root, uint8_t *anim, float frame);
 typedef void(THISCALL *Bl_t)(uint8_t *self, const float *root, uint8_t *a1, float f1, uint8_t *a2, float f2, float bl);
 typedef void(THISCALL *Pass_t)(uint8_t *scene, void *info);
 static Upd_t o_single, o_htree;
 static Bl_t o_blendobj, o_blend;
 static Pass_t o_pass;
+
 static Cand *g_c;
 static volatile LONG g_nc, g_next, g_running;
 static uint16_t g_oidx[HN];
@@ -44,19 +51,23 @@ static uint32_t g_mx;
 static LONG g_frame_done = -1;
 static int g_window;
 static uint8_t *g_cur;
+
 static struct { uint8_t *p; LONG f, alive; } g_set[SETN];
 static uint8_t *g_order[2][MAXC];
 static uint32_t g_norder[2];
+
 static uint32_t s_cand, s_commit, s_nocand, s_queued, s_failed, s_diff, s_bad, s_seen, s_undo, s_qpos[4];
 static uint32_t s_back, s_lead;
 static LONG g_last;
 static volatile LONG s_wfail, s_why[8];
 static uint64_t s_wait, s_tcommit, s_tgame, s_tout;
 static uint32_t s_out;
+
 static inline uint32_t hptr(const void *p)
 {
     return (uint32_t)(((uintptr_t)p >> 3) * 2654435761u) >> (32 - HBITS);
 }
+
 static void set_add(uint8_t *p, LONG f)
 {
     uint32_t i = hptr(p);
@@ -73,6 +84,7 @@ static void set_add(uint8_t *p, LONG f)
             return;
     }
 }
+
 static int set_find(uint8_t *p, LONG f)
 {
     uint32_t i = hptr(p);
@@ -84,6 +96,7 @@ static int set_find(uint8_t *p, LONG f)
     }
     return -1;
 }
+
 static Cand *find_obj(uint8_t *obj)
 {
     for (uint32_t i = hptr(obj);; i = (i + 1) & (HN - 1)) {
@@ -107,6 +120,7 @@ static uint32_t htree_claim(uint8_t *h, uint32_t k)
     }
     return MAIN;
 }
+
 static int records_fit(uint8_t *anim, uint32_t cap)
 {
     uint8_t *tab = *(uint8_t **)(anim + 0x58);
@@ -122,6 +136,7 @@ static int records_fit(uint8_t *anim, uint32_t cap)
     }
     return size <= cap;
 }
+
 static void stream_copy(uint8_t *dst, const uint8_t *src, uint32_t n)
 {
     uint32_t i = 0;
@@ -131,12 +146,14 @@ static void stream_copy(uint8_t *dst, const uint8_t *src, uint32_t n)
         memcpy(dst + i, src + i, n - i);
     _mm_sfence();
 }
+
 static uint8_t *arena(uint32_t n)
 {
     n = (n + 63) & ~63u;
     LONG at = InterlockedExchangeAdd(&g_aused, (LONG)n);
     return (uint32_t)at + n <= ARENA ? g_arena + at : NULL;
 }
+
 static int prepare(Cand *c, uint16_t k)
 {
     uint8_t *o = c->obj;
@@ -163,6 +180,7 @@ static int prepare(Cand *c, uint16_t k)
         return InterlockedIncrement(&s_why[5]), 0;
     if (htree_claim(h, k))
         return InterlockedIncrement(&s_why[6]), 0;
+
     c->mode = mode;
     if (mode == 2) {
         uint8_t scratch[0x120];
@@ -219,6 +237,7 @@ static int prepare(Cand *c, uint16_t k)
         memcpy(r1, rec, rb);
     return 2;
 }
+
 static DWORD WINAPI worker(void *arg)
 {
     int me = (int)(uintptr_t)arg;
@@ -250,6 +269,7 @@ static DWORD WINAPI worker(void *arg)
         }
     }
 }
+
 static void dispatch(uint8_t *scene)
 {
     LONG f = g_zone_frames;
@@ -258,6 +278,7 @@ static void dispatch(uint8_t *scene)
     g_aused = 0;
     memset(g_oidx, 0, sizeof g_oidx);
     memset((void *)g_hmap, 0, sizeof g_hmap);
+
     uint8_t *head = scene + 0xf0;
     uint32_t walk = 0;
     for (uint8_t **node = *(uint8_t ***)(scene + 0xf4); (uint8_t *)node != head && walk < 65536;
@@ -276,6 +297,7 @@ static void dispatch(uint8_t *scene)
             continue;
         Cand *c = &g_c[nc];
         c->obj = obj;
+        c->htree = NULL;
         c->state = Q;
         uint32_t i = hptr(obj);
         while (g_oidx[i])
@@ -294,11 +316,13 @@ static void dispatch(uint8_t *scene)
     for (int k = 0; k < g_workers; k++)
         SetEvent(g_ev[k]);
 }
+
 static inline void undo(Cand *c)
 {
     memcpy(c->rec, c->r0, c->rb);
     s_undo++;
 }
+
 void animthread_frame_end(void)
 {
     if (!g_window)
@@ -316,6 +340,7 @@ void animthread_frame_end(void)
         }
     g_nc = 0;
 }
+
 static void THISCALL h_pass(uint8_t *scene, void *info)
 {
     if (g_frame_done != g_zone_frames && g_cfg.anim_threads != 3 && GetCurrentThreadId() == g_main_tid) {
@@ -325,6 +350,7 @@ static void THISCALL h_pass(uint8_t *scene, void *info)
     }
     o_pass(scene, info);
 }
+
 static void THISCALL h_single(uint8_t *obj, const float *root, uint8_t *anim, float frame)
 {
     if (!g_window || GetCurrentThreadId() != g_main_tid) {
@@ -337,6 +363,7 @@ static void THISCALL h_single(uint8_t *obj, const float *root, uint8_t *anim, fl
     o_single(obj, root, anim, frame);
     g_cur = prev;
 }
+
 static void THISCALL h_blendobj(uint8_t *obj, const float *root, uint8_t *a1, float f1, uint8_t *a2, float f2, float bl)
 {
     if (!g_window || GetCurrentThreadId() != g_main_tid) {
@@ -368,6 +395,7 @@ typedef struct {
     uint8_t *a1, *a2;
     float f1, f2, bl;
 } Args;
+
 static void game_call(uint8_t *h, const Args *a)
 {
     uint64_t t = qpc();
@@ -377,6 +405,7 @@ static void game_call(uint8_t *h, const Args *a)
         o_blend(h, a->root, a->a1, a->f1, a->a2, a->f2, a->bl);
     s_tgame += qpc() - t;
 }
+
 static void verify(Cand *c, uint8_t *h, const Args *a)
 {
     undo(c);
@@ -390,6 +419,7 @@ static void verify(Cand *c, uint8_t *h, const Args *a)
              (unsigned long)a->mode, c->obj, h, a->a1, (unsigned long)c->frame, (unsigned long)c->n,
              (unsigned long)c->rb);
 }
+
 static int same_args(const Cand *c, const Args *a)
 {
     if (c->mode != a->mode || c->anim != a->a1 || memcmp(&c->frame, &a->f1, 4) != 0)
@@ -399,6 +429,7 @@ static int same_args(const Cand *c, const Args *a)
         return 0;
     return 1;
 }
+
 static void htree_update(uint8_t *h, const Args *a)
 {
     if (!g_window || GetCurrentThreadId() != g_main_tid) {
@@ -446,6 +477,7 @@ static void htree_update(uint8_t *h, const Args *a)
         s_tcommit += qpc() - t;
         return;
     }
+
     s_queued += st == Q;
     if (st == Q)
         s_qpos[(uint32_t)(c - g_c) * 4 / (uint32_t)g_nc]++;
@@ -465,16 +497,19 @@ static void htree_update(uint8_t *h, const Args *a)
     s_tcommit += qpc() - t;
     game_call(h, a);
 }
+
 static void THISCALL h_htree(uint8_t *h, const float *root, uint8_t *anim, float frame)
 {
     Args a = {2, root, anim, NULL, frame, 0.0f, 0.0f};
     htree_update(h, &a);
 }
+
 static void THISCALL h_blend(uint8_t *h, const float *root, uint8_t *a1, float f1, uint8_t *a2, float f2, float bl)
 {
     Args a = {3, root, a1, a2, f1, f2, bl};
     htree_update(h, &a);
 }
+
 int animthread_install(void)
 {
     int cores = cpu_cores();
@@ -517,6 +552,7 @@ int animthread_install(void)
     tlog("anim threads: %d workers%s", g_workers, g_cfg.anim_threads == 2 ? " (verify)" : "");
     return 1;
 }
+
 void animthread_report(int frames)
 {
     static uint32_t l[9];
